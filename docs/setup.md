@@ -4,8 +4,8 @@ You need a Supabase account, a Vercel account and a Claude Pro (or higher) subsc
 
 1. **Supabase.** Create a project in the Mumbai region. The free plan allows two active projects.
 2. **Database.** `npx supabase login`, `npx supabase link`, then `npx supabase db push` and `npx supabase config push`. The last one turns off public sign-up.
-3. **Accounts.** Run `npm run setup:accounts`. It creates your login and the worker's, and stores worker secrets in the Keychain. You type the secret key and your password yourself; neither is saved.
-4. **Vercel.** Create a project from the repository with root directory `apps/web`, and set the three variables in `apps/web/.env.example`. Copy the signing key with:
+3. **Accounts.** Run `npm run setup:accounts` and choose your email and password. It creates your login and the worker's, and stores worker secrets in the Keychain. It reads the project's secret key through your Supabase sign-in, uses it once and does not save it.
+4. **Vercel.** Create a project with root directory `apps/web` and function region Mumbai (`bom1`), close to the database, and set the three variables in `apps/web/.env.example`. Copy the signing key with:
    ```bash
    security find-generic-password -s fairlead -a signing-key -w | pbcopy
    ```
