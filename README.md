@@ -1,0 +1,47 @@
+# Fairlead
+
+A private command center for one person's job search. You press **Search jobs** in the web app, Claude Code does the research on your own Mac, and verified, scored openings appear on your dashboard while it works.
+
+A fairlead is the ring on a ship that keeps a line running true. This one does the same for job leads.
+
+![Today page with a live search](docs/images/today.png)
+
+*Screenshots use made-up people and companies.*
+
+## What works today
+
+| Area | State |
+|---|---|
+| Sign-in for a single owner, with database-level access rules | Working, tested |
+| Job search: 40 public company boards, then web research by Claude | Built. Boards tested live; Claude research tested only with a stand-in so far |
+| Vacancy and quote checks done by code, not by the model | Working, tested |
+| Duplicate detection across searches | Working, tested |
+| Match score with reasons, computed from five graded criteria | Working, tested with a stand-in for Claude |
+| Live progress, job list with filters, detail panel, 17-stage Kanban board, history | Working, tested in a browser |
+| Daily plan, goals and streak; CSV and JSON export | Working, tested |
+| Resumes, outreach, company dossiers, Gmail sync, interviews, analytics, restore | Not built yet. See [progress](docs/PROGRESS.md) |
+
+## How it works
+
+```
+Browser ── signed request ──▶ Supabase (queue, data, live updates) ◀── outbound only ── Mac worker ──▶ Claude Code
+```
+
+The Mac opens no port. The worker asks the queue for work, checks the request's signature, runs Claude with a small fixed set of tools, checks what comes back, and saves it through narrow database functions. When the Mac is off, everything except research still works.
+
+Read more: [architecture](docs/architecture.md) · [security](docs/security.md) · [setup](docs/setup.md) · [decisions](docs/adr)
+
+## Develop
+
+Needs Node 22 or newer and Docker.
+
+```bash
+npm install
+npx supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit
+npm run demo         # made-up data in the local database
+npm run dev
+npm run test:unit && npm run test:db
+npm run build && npm run test:e2e
+```
+
+Built by Dhruv Bamal with Claude Code. Requirements, review and product decisions are mine; much of the code was written by the AI under that direction.

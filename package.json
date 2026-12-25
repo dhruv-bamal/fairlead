@@ -1,7 +1,6 @@
 {
   "name": "fairlead",
   "private": true,
-  "license": "MIT",
   "engines": {
     "node": ">=22"
   },
@@ -12,12 +11,16 @@
   "scripts": {
     "dev": "npm run dev -w @fairlead/web",
     "build": "npm run build -w @fairlead/web",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "tsc --noEmit && npm run typecheck --workspaces --if-present",
     "lint": "npm run lint -w @fairlead/web",
     "test": "vitest run",
     "worker": "npm run start -w @fairlead/worker",
     "test:unit": "vitest run --project unit",
-    "test:db": "vitest run --project db"
+    "test:db": "vitest run --project db",
+    "test:e2e": "playwright test",
+    "demo": "tsx scripts/demo.ts",
+    "setup:accounts": "tsx scripts/setup-accounts.ts",
+    "setup:worker": "tsx scripts/setup-worker.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
