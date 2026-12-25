@@ -91,6 +91,10 @@ export const jobRequest = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("match"), params: z.object({ opportunity_ids: z.array(z.uuid()).min(1).max(15) }) }),
   z.object({ kind: z.literal("verify"), params: z.object({ opportunity_ids: z.array(z.uuid()).min(1).max(50) }) }),
+  z.object({
+    kind: z.literal("resume"),
+    params: z.union([z.strictObject({ opportunity_id: z.uuid() }), z.strictObject({ role_family: z.enum(["applied_ai", "ai_engineer", "forward_deployed", "backend"]) })]),
+  }),
 ]);
 export type JobRequest = z.infer<typeof jobRequest>;
 

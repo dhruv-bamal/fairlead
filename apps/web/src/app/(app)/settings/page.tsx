@@ -3,7 +3,7 @@ import { getAgent } from "@/lib/data";
 import { stamp } from "@/lib/format";
 
 export const metadata = { title: "Settings" };
-const NAMES: Record<string, string> = { discover: "Search", import: "Pasted job", match: "Scoring", verify: "Vacancy check" };
+const NAMES: Record<string, string> = { discover: "Search", import: "Pasted job", match: "Scoring", verify: "Vacancy check", resume: "Resume" };
 type Usage = { model: string; input_tokens: number; output_tokens: number };
 
 export default async function SettingsPage() {

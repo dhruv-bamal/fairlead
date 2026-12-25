@@ -13,13 +13,14 @@ const signInOnPage = async (page: Page) => {
 };
 
 test("signed-out visitors reach nothing", async ({ page, request }) => {
-  for (const path of ["/", "/jobs", "/board", "/profile", "/settings"]) {
+  for (const path of ["/", "/jobs", "/board", "/resumes", "/profile", "/settings"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/login$/);
   }
   const res = await request.get("/api/export?format=json", { maxRedirects: 0 });
   expect(res.status()).toBe(307);
   expect(await res.text()).not.toContain("Asha");
+  expect((await request.get(`/api/resumes/${crypto.randomUUID()}`, { maxRedirects: 0 })).status()).toBe(307);
   const headers = (await request.get("/login")).headers();
   expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
   expect(headers["x-content-type-options"]).toBe("nosniff");
@@ -108,6 +109,84 @@ test.describe("signed in", () => {
     await run;
     await expect(page.getByText("Found 1 new job")).toBeVisible();
     await expect(page.getByRole("link", { name: /Forward Deployed Intern Live Test Co/ })).toBeVisible();
+  });
+
+  test("copies the profile to a resume, edits it as a new version and downloads both formats", async ({ page }) => {
+    await page.goto("/resumes");
+    await page.getByRole("button", { name: "From profile" }).click();
+    const item = page.getByRole("listitem").filter({ hasText: "Full profile" }).first();
+    await expect(item).toBeVisible();
+    const href = (await item.getByRole("link", { name: "PDF" }).first().getAttribute("href"))!;
+    const pdf = await page.request.get(href);
+    expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.headers()["content-disposition"]).toBe('attachment; filename="Asha_Example_Resume.pdf"');
+    const word = await page.request.get(href.replace("pdf", "docx"));
+    expect((await word.body()).subarray(0, 2).toString()).toBe("PK");
+
+    await item.getByRole("button", { name: /Full profile/ }).first().click();
+    const panel = page.getByRole("dialog", { name: "Full profile" });
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await panel.getByLabel("Headline").fill("Backend student");
+    await panel.getByLabel("Link shortener, line 1", { exact: true }).fill("Built an API with 8 endpoints.");
+    await page.screenshot({ path: "test-results/resume-edit.png" });
+    await panel.getByRole("button", { name: "Save new version" }).click();
+    await expect(panel.getByText("Your profile says: Built an API with 8 endpoints and per-user access rules.")).toBeVisible();
+    await expect(panel.getByText("Backend student")).toBeVisible();
+    await panel.getByRole("button", { name: "Close" }).click();
+    await expect(item.getByText(/Edited by you/)).toBeVisible();
+    await expect(item.getByText(/older version/)).toBeVisible();
+  });
+
+  test("tailors a resume from a job, and shows what was refused", async ({ page }) => {
+    const worker = await signIn("worker", "worker");
+    await page.goto("/jobs");
+    await page.getByRole("button", { name: /Backend Engineering Intern/ }).click();
+    const panel = page.getByRole("dialog", { name: "Backend Engineering Intern" });
+    await panel.getByRole("button", { name: "Tailor for this job" }).click();
+    await expect(panel.getByRole("button", { name: "Tailoring on your Mac…" })).toBeDisabled();
+    const output = { headline: "", summary: "", skills: [], experience: [], achievements: [], certifications: [], wanted_terms: ["Docker", "Node.js"], notes: ["You lead with your API project."],
+      projects: [{ id: "p0", bullets: [{ id: "p0.0", text: "Built a scalable Docker platform for customers." }] }] };
+    await processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "fake" }, { runClaude: async () => ({ usage: { model: "fake", turns: 1, input_tokens: 0, output_tokens: 0 }, output }), getJson: async () => ({ status: 404, body: null }), getPageText: async () => ({ status: 200, text: "Backend Engineering Intern" }) });
+    // Arrives without a reload.
+    await expect(panel.getByText("Recommended: made for this job")).toBeVisible();
+    await panel.getByLabel("I applied with this version").check();
+    await expect(panel.getByText(/Resume used: Kiran Systems, Backend Engineering Intern, version 1/)).toBeVisible();
+    await panel.getByRole("heading", { name: "Resume" }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "test-results/job-resume.png" });
+    await panel.getByRole("link", { name: "Kiran Systems, Backend Engineering Intern" }).click();
+    const resume = page.getByRole("dialog", { name: "Kiran Systems, Backend Engineering Intern" });
+    await expect(resume.getByText("“Docker” is not in your profile here.")).toBeVisible();
+    await expect(resume.getByRole("listitem").filter({ hasText: "Built an API with 8 endpoints and per-user access rules." })).toBeVisible();
+    await page.screenshot({ path: "test-results/resume.png" });
+  });
+
+  test("uploads a file, refuses a fake one and archives", async ({ page }) => {
+    await page.goto("/resumes");
+    const add = async (name: string, title: string, body: string) => {
+      await page.getByRole("button", { name: "Upload" }).click();
+      const box = page.getByRole("dialog", { name: "Upload a resume" });
+      await box.getByLabel("File").setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from(body) });
+      await box.getByLabel("Name").fill(title);
+      await box.getByRole("button", { name: "Upload" }).click();
+      return box;
+    };
+    const box = await add("fake.pdf", "Fake", "<script>alert(1)</script>");
+    await expect(page.getByText("That file is not a readable PDF or Word document.")).toBeVisible();
+    await box.getByRole("button", { name: "Cancel" }).click();
+    const title = `Old CV ${Date.now()}`;
+    await add("My CV (1).pdf", title, "%PDF-1.4 made up");
+    const item = page.getByRole("listitem").filter({ hasText: title });
+    await expect(item).toBeVisible();
+    await page.screenshot({ path: "test-results/resumes.png" });
+    const file = await page.request.get((await item.getByRole("link", { name: "Download" }).getAttribute("href"))!);
+    expect(await file.text()).toBe("%PDF-1.4 made up");
+    expect(file.headers()["content-disposition"]).toBe('attachment; filename="My_CV_1.pdf"');
+    await item.getByRole("button", { name: new RegExp(title) }).click();
+    const panel = page.getByRole("dialog", { name: title });
+    await panel.getByRole("button", { name: "Archive" }).click();
+    await expect(panel.getByRole("button", { name: "Restore" })).toBeVisible();
+    await panel.getByRole("button", { name: "Close" }).click();
+    await expect(item).toHaveCount(0);
   });
 
   test("saves the profile and flags old scores", async ({ page }) => {

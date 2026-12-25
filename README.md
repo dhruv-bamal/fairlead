@@ -13,13 +13,14 @@ A fairlead is the ring on a ship that keeps a line running true. This one does t
 | Area | State |
 |---|---|
 | Sign-in for a single owner, with database-level access rules | Working, tested |
-| Job search: 40 public company boards, then web research by Claude | Built. Boards tested live; Claude research tested only with a stand-in so far |
+| Job search: 40 public company boards, then web research by Claude | Working. First real search saved 6 open jobs |
 | Vacancy and quote checks done by code, not by the model | Working, tested |
 | Duplicate detection across searches | Working, tested |
-| Match score with reasons, computed from five graded criteria | Working, tested with a stand-in for Claude |
+| Match score with reasons, computed from five graded criteria | Working, tested. Real Claude scored the first 6 jobs in a trial run |
 | Live progress, job list with filters, detail panel, 17-stage Kanban board, history | Working, tested in a browser |
 | Daily plan, goals and streak; CSV and JSON export | Working, tested |
-| Resumes, outreach, company dossiers, Gmail sync, interviews, analytics, restore | Not built yet. See [progress](docs/PROGRESS.md) |
+| Resumes: versions, uploads, copies tailored from your profile, PDF and Word downloads | Working, tested. Real Claude tailored two in a trial run |
+| Outreach, company dossiers, Gmail sync, interviews, analytics, restore | Not built yet. See [progress](docs/PROGRESS.md) |
 
 ## How it works
 

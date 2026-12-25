@@ -28,7 +28,14 @@ const link = ([c, t]: Row) => `https://${slug(c)}.example/jobs/${slug(t)}`;
 const payText = (r: Row) => (r[6] ? `Pay: INR ${r[6][0]} to ${r[6][1]} per ${r[6][2]}` : "");
 const usage = { model: "demo", turns: 1, input_tokens: 0, output_tokens: 0 };
 
+/** Two of these lines say more than the profile does, to show what happens to them. */
+const demoResume = {
+  headline: "Final-year Computer Science student", summary: "Final-year student who builds backend services in Python and TypeScript.",
+  skills: [{ id: "s0", items: ["Python", "TypeScript"] }], experience: [], achievements: [], certifications: [], wanted_terms: ["Python", "LLM APIs", "PostgreSQL"],
+  projects: [{ id: "p0", bullets: [{ id: "p0.0", text: "Built a scalable API that serves 5,000 customers." }] }], notes: ["You lead with your API project, the closest proof of the backend work."],
+};
 const runClaude: RunClaude = async (o) => {
+  if (o.prompt.includes("Refer to parts by id")) return { usage, output: demoResume };
   if (o.schema) {
     const ids = [...o.prompt.matchAll(/"id": "([0-9a-f-]{36})",\s+"title": "([^"]+)"/g)];
     return { usage, output: { matches: ids.map(([, id, title]) => {
@@ -69,6 +76,9 @@ await processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "demo" }, {
   runClaude, getJson: async () => ({ status: 404, body: null }),
   getPageText: async (url) => { const r = ROWS.find((x) => link(x) === url)!; return { status: 200, text: `${r[1]}. ${payText(r)}. ${r[7] ? "We make a pre-placement offer for strong interns." : ""} Apply now.` }; },
 });
+const { data: first } = await owner.from("opportunities").select("id, title").eq("title", "Applied AI Intern").single();
+await owner.from("agent_jobs").insert(signJob({ kind: "resume", params: { opportunity_id: first!.id } }, SIGNING_KEY));
+await processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "demo" }, { runClaude, getJson: async () => ({ status: 404, body: null }), getPageText: async () => ({ status: 200, text: "Applied AI Intern. Python, LLM APIs, PostgreSQL." }) });
 await worker.rpc("worker_heartbeat", { p_version: "demo", p_ready: true, p_detail: null, p_quota: { utilization: 0.42, rateLimitType: "seven_day", at: new Date().toISOString() } });
 const { data: apps } = await owner.from("applications").select("id, opportunities(title)");
 const of = (title: string) => apps!.find((a) => (a.opportunities as unknown as { title: string }).title === title)!.id;

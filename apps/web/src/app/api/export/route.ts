@@ -4,7 +4,7 @@ import { toCsv } from "@/lib/csv";
 import { getJobs } from "@/lib/data";
 import { pay, today } from "@/lib/format";
 
-const TABLES = ["profile", "companies", "company_boards", "opportunities", "opportunity_sources", "matches", "applications", "application_events", "agent_jobs", "agent_events"];
+const TABLES = ["profile", "companies", "company_boards", "opportunities", "opportunity_sources", "matches", "resumes", "applications", "application_events", "agent_jobs", "agent_events"];
 const PAGE = 1000;
 
 export async function GET(request: Request) {

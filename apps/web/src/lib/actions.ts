@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { jobRequest, profileSchema, STAGE_IDS, type JobRequest } from "@fairlead/core";
+import { jobRequest, profileSchema, resumeContent, resumeFromProfile, ROLE_FAMILIES, STAGE_IDS, type JobRequest, type RoleFamily } from "@fairlead/core";
 import { signJob } from "@fairlead/core/signing";
 import { z } from "zod";
 import { requireOwner, serverDb } from "./auth";
@@ -59,6 +59,7 @@ const patch = z
     notes: z.string().max(20000),
     next_action: z.string().trim().max(300).nullable(),
     next_action_due: z.iso.date().nullable(),
+    resume_id: z.uuid().nullable(),
   })
   .partial();
 
@@ -89,4 +90,65 @@ export async function saveProfile(input: unknown): Promise<Result> {
   if (error) return fail("Your profile was not saved. Try again.");
   revalidatePath("/", "layout");
   return { ok: true };
+}
+
+/** Copies the whole profile into a new resume version. Works while the Mac is off. */
+export async function createProfileResume(): Promise<Result> {
+  const db = await requireOwner();
+  const { data } = await db.from("profile").select("data, version").maybeSingle();
+  if (!data) return fail("Add your profile first.");
+  const { data: row, error } = await db.from("resumes")
+    .insert({ kind: "profile", title: "Full profile", content: resumeFromProfile(profileSchema.parse(data.data)), profile_version: data.version, author: "profile" }).select("id").single();
+  if (error) return fail("The resume was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true, id: row.id };
+}
+
+/** Saves your edits as the next version. The version you started from stays as it was. */
+export async function saveResumeEdit(parentId: string, input: unknown): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = resumeContent.safeParse(input);
+  if (!parsed.success) return fail(`${parsed.error.issues[0]!.path.join(" › ")}: ${parsed.error.issues[0]!.message}`);
+  const { data: parent } = await db.from("resumes").select("kind, title, role_family, opportunity_id, profile_version, detail, content").eq("id", z.uuid().parse(parentId)).maybeSingle();
+  if (!parent?.content) return fail("That resume cannot be edited here.");
+  const { data: row, error } = await db.from("resumes").insert({ ...parent, parent_id: parentId, content: parsed.data, author: "owner" }).select("id").single();
+  if (error) return fail("Your changes were not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true, id: row.id };
+}
+
+export async function archiveResume(id: string, archived: boolean): Promise<Result> {
+  const db = await requireOwner();
+  const { error } = await db.from("resumes").update({ archived_at: archived ? new Date().toISOString() : null }).eq("id", z.uuid().parse(id));
+  if (error) return fail("The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+const upload = z.object({
+  path: z.string().regex(/^[0-9a-f-]{36}\.(pdf|docx)$/),
+  fileName: z.string().trim().min(1).max(200),
+  title: z.string().trim().min(1, "Give it a name.").max(200),
+  role_family: z.enum(Object.keys(ROLE_FAMILIES) as [RoleFamily, ...RoleFamily[]]).nullable(),
+});
+/** Records a file the browser has just stored. The file's first bytes must match its type, or it is removed. */
+export async function registerUpload(input: z.input<typeof upload>): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = upload.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { path, fileName, title, role_family } = parsed.data;
+  const store = db.storage.from("resumes");
+  const { data: file } = await store.download(path);
+  const start = file ? Buffer.from(await file.slice(0, 5).arrayBuffer()).toString("latin1") : "";
+  if (!(path.endsWith(".pdf") ? start === "%PDF-" : start.startsWith("PK\u0003\u0004"))) {
+    await store.remove([path]);
+    return fail("That file is not a readable PDF or Word document.");
+  }
+  const { data: row, error } = await db.from("resumes").insert({ kind: "upload", title, role_family, file_path: path, file_name: fileName, author: "owner" }).select("id").single();
+  if (error) {
+    await store.remove([path]);
+    return fail("The file was not saved. Try again.");
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, id: row.id };
 }

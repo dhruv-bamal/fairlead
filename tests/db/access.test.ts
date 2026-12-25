@@ -6,7 +6,7 @@ import { admin, anon, clean, SIGNING_KEY, signIn } from "./local.ts";
 
 let owner: SupabaseClient, worker: SupabaseClient, stranger: SupabaseClient;
 const TABLES = ["profile", "agent_jobs", "agent_events", "worker_status", "companies", "company_boards",
-  "opportunities", "opportunity_sources", "matches", "applications", "application_events"];
+  "opportunities", "opportunity_sources", "matches", "applications", "application_events", "resumes"];
 const discover = () => signJob({ kind: "discover", params: { target: 5 } }, SIGNING_KEY);
 const posting = (over: Record<string, unknown> = {}) => {
   const p = { company: "Acme AI", title: "Backend Intern", location: "Noida", ...over } as Record<string, string>;
@@ -142,5 +142,45 @@ describe("application history", () => {
     await owner.from("profile").update({ data }).eq("id", true);
     await owner.from("profile").update({ data }).eq("id", true);
     expect(await read()).toBe(before + 1);
+  });
+});
+
+describe("resumes", () => {
+  const content = { name: "Test Person" };
+  const own = { kind: "profile", title: "Full profile", content, author: "profile" };
+  it("numbers versions and never lets one change", async () => {
+    for (const version of [1, 2]) expect((await owner.from("resumes").insert(own).select("version").single()).data).toEqual({ version });
+    expect((await owner.from("resumes").update({ content: { name: "Changed" } }).neq("title", "")).error).toBeTruthy();
+    expect((await owner.from("resumes").delete().neq("title", "")).error).toBeTruthy();
+    expect((await owner.from("resumes").update({ archived_at: new Date().toISOString() }).eq("version", 1).select("id")).data).toHaveLength(1);
+  });
+  it("only the owner can add one, and not in Claude's name", async () => {
+    for (const c of [stranger, worker, anon]) expect((await c.from("resumes").insert(own)).error).toBeTruthy();
+    expect((await owner.from("resumes").insert({ ...own, author: "claude" })).error).toBeTruthy();
+    expect((await owner.from("resumes").insert({ ...own, version: 9 })).error).toBeTruthy();
+  });
+  it("the worker can save one only during a resume job, and can read none", async () => {
+    const job = await startJob();
+    expect((await worker.rpc("record_resume", { p_job: job, p: { kind: "role", role_family: "backend", title: "X", content } })).error?.message).toBe("wrong_job_kind");
+    await owner.from("resumes").insert(own);
+    expect((await worker.from("resumes").select("id")).data).toEqual([]);
+  });
+  it("records which version was used for an application", async () => {
+    const job = await startJob();
+    await worker.rpc("record_opportunity", { p_job: job, p: posting() });
+    const { data: r } = await owner.from("resumes").insert(own).select("id").single();
+    const { data: a } = await owner.from("applications").update({ resume_id: r!.id }).not("id", "is", null).select("id").single();
+    expect((await owner.from("application_events").select("detail").eq("application_id", a!.id).eq("kind", "resume").single()).data?.detail).toBe("Full profile, version 1");
+  });
+  it("keeps uploaded files private, small and to two types", async () => {
+    const path = `${crypto.randomUUID()}.pdf`;
+    const pdf = new Blob(["%PDF-1.4 test"], { type: "application/pdf" });
+    for (const c of [stranger, worker, anon]) expect((await c.storage.from("resumes").upload(path, pdf)).error).toBeTruthy();
+    expect((await owner.storage.from("resumes").upload(path, pdf)).error).toBeNull();
+    for (const c of [stranger, worker, anon]) expect((await c.storage.from("resumes").download(path)).error).toBeTruthy();
+    expect((await fetch(owner.storage.from("resumes").getPublicUrl(path).data.publicUrl)).ok).toBe(false);
+    expect((await owner.storage.from("resumes").upload("x.html", new Blob(["<b>"], { type: "text/html" }))).error).toBeTruthy();
+    expect((await owner.storage.from("resumes").upload("big.pdf", new Blob([new Uint8Array(5_300_000)], { type: "application/pdf" }))).error).toBeTruthy();
+    await owner.storage.from("resumes").remove([path]);
   });
 });

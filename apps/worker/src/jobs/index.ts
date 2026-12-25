@@ -8,6 +8,7 @@ import { extractSystem, untrusted } from "../prompts.ts";
 import { discover, loadProfile } from "./discover.ts";
 import { matchOpportunities } from "./match.ts";
 import { checkVacancy, createRecorder } from "./record.ts";
+import { tailorResume } from "./resume.ts";
 
 /** Re-checks whether saved jobs are still open. Uses no Claude quota. */
 async function verify(ctx: JobContext, { opportunity_ids }: { opportunity_ids: string[] }) {
@@ -46,5 +47,6 @@ export async function runJob(ctx: JobContext, request: JobRequest): Promise<Reco
       await verify(ctx, request.params);
       return matchOpportunities(ctx, request.params);
     case "verify": return verify(ctx, request.params);
+    case "resume": return tailorResume(ctx, request.params);
   }
 }

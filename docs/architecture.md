@@ -19,7 +19,16 @@
 
 Results are saved one by one, so hitting a usage limit midway keeps everything found so far.
 
+## A tailored resume, step by step
+
+1. The worker reads the full posting again, records whether it is still open, and stops if it has closed.
+2. **Tailoring, Sonnet.** Claude sees the profile without contact details and the posting as untrusted text. It returns ids, short rewrites and notes.
+3. Code builds the resume from the profile, checks each rewrite against its own source line, and restores the original where a check fails.
+4. The web app draws the PDF and Word files from the saved version when you download them. Nothing is stored twice.
+
 ## Data rules
+
+- `resumes` rows never change. An edit or a new tailoring run adds the next version, so the copy you applied with stays available.
 
 - `opportunities` is what an employer published. `applications` is what you did about it. Each opportunity has exactly one application.
 - `application_events` is append-only. No role has permission to change or delete a row.

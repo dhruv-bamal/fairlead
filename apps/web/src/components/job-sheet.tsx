@@ -1,12 +1,13 @@
 "use client";
 import { ROLE_FAMILIES, STAGES, stageLabel, type EvidenceField, type RoleFamily, type Stage } from "@fairlead/core";
-import { ExternalLink, RefreshCw, X } from "lucide-react";
+import { ExternalLink, FileText, RefreshCw, X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { getHistory, requestJob, updateApplication } from "@/lib/actions";
 import type { Job } from "@/lib/data";
 import { dayLabel, pay, stamp, word } from "@/lib/format";
+import { ResumeLinks } from "./resume-links";
 import { Button, Meter, Status, Tag } from "./ui";
 
 const CRITERIA = { skills: "Skills", role_fit: "Role fit", eligibility: "Eligibility", evidence: "Proof of work", preferences: "Preferences" } as const;
@@ -32,6 +33,7 @@ const Bullets = ({ items }: { items: string[] }) => <ul className="list-disc spa
 function Body({ job, profileVersion }: { job: Job; profileVersion: number | null }) {
   const [pending, start] = useTransition();
   const { application: app, match } = job;
+  const [usedId, showUsed] = useOptimistic(app.resume_id);
   const save = (change: Parameters<typeof updateApplication>[1], done?: string) =>
     start(async () => {
       const r = await updateApplication(app.id, change);
@@ -117,6 +119,37 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
         </Section>
       )}
 
+      <Section title="Resume">
+        <div className="space-y-3">
+          {job.resume ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p><a href={`/resumes?open=${job.resume.id}`} className="underline underline-offset-2">{job.resume.title}</a>, version {job.resume.version}</p>
+                <p className="mt-0.5 text-xs text-muted">Recommended: {job.resume.reason.toLowerCase()}{job.resume.stale && <span className="text-warn"> · made before your latest profile change</span>}</p>
+              </div>
+              <ResumeLinks id={job.resume.id} upload={job.resume.kind === "upload"} />
+            </div>
+          ) : <p className="text-muted">No resume is saved yet.</p>}
+          {job.used && job.used.id !== job.resume?.id && <p className="text-xs text-muted">You applied with <a href={`/resumes?open=${job.used.id}`} className="underline underline-offset-2">{job.used.title}, version {job.used.version}</a>.</p>}
+          {job.tailoring.error && !job.tailoring.busy && <p className="text-xs text-bad">{job.tailoring.error}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button disabled={pending || job.tailoring.busy || profileVersion == null} onClick={() => start(async () => { const r = await requestJob({ kind: "resume", params: { opportunity_id: job.id } }); if (r.ok) toast.message("Tailoring on your Mac"); else toast.error(r.message); })}>
+              <FileText size={13} aria-hidden /> {job.tailoring.busy ? "Tailoring on your Mac…" : job.resume?.kind === "job" ? "Tailor again" : "Tailor for this job"}
+            </Button>
+            {job.resume && (
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="accent-(--accent)" checked={usedId === job.resume.id} disabled={pending} onChange={(e) => {
+                const resume_id = e.target.checked ? job.resume!.id : null;
+                start(async () => {
+                  showUsed(resume_id);
+                  const r = await updateApplication(app.id, { resume_id });
+                  if (!r.ok) toast.error(r.message);
+                });
+              }} /> I applied with this version</label>
+            )}
+          </div>
+        </div>
+      </Section>
+
       <Section title="The job">
         <p className="leading-relaxed">{job.description}</p>
         {job.company.basics.summary && <p className="mt-3 leading-relaxed text-muted">{job.company.name}: {job.company.basics.summary}</p>}
@@ -142,7 +175,7 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
 
       <Section title="Sources and history">
         <ul className="space-y-1.5 text-xs">{job.sources.map((s) => <li key={s.url} className="truncate"><a href={s.url} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">{s.url.replace(/^https:\/\//, "")}</a> <span className="text-muted">seen {stamp(s.seen_at)}</span></li>)}</ul>
-        <History id={app.id} version={`${app.stage}${app.next_action}${app.next_action_due}`} />
+        <History id={app.id} version={`${app.stage}${app.next_action}${app.next_action_due}${app.resume_id}`} />
       </Section>
     </>
   );
@@ -160,7 +193,7 @@ function History({ id, version }: { id: string; version: string }) {
     <ol className="mt-4 space-y-1.5 text-xs">
       {events.map((e) => (
         <li key={e.id} className="flex gap-3"><time className="w-32 shrink-0 text-muted">{stamp(e.created_at)}</time>
-          <span>{e.kind === "stage" ? `${stageLabel(e.from_stage)} → ${stageLabel(e.to_stage)}` : e.kind === "created" ? "Discovered" : e.kind === "next_action" ? `Next action: ${e.detail || "cleared"}` : e.detail}</span></li>
+          <span>{e.kind === "stage" ? `${stageLabel(e.from_stage)} → ${stageLabel(e.to_stage)}` : e.kind === "created" ? "Discovered" : e.kind === "next_action" ? `Next action: ${e.detail || "cleared"}` : e.kind === "resume" ? `Resume used: ${e.detail || "none"}` : e.detail}</span></li>
       ))}
     </ol>
   );
