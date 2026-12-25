@@ -22,6 +22,15 @@ if (!readSecret("claude-token") || process.argv.includes("--new-token")) {
   saveSecret("claude-token", token);
 }
 
+// Stop a running worker before replacing its files. launchctl returns early, so wait until it has really gone.
+const domain = `gui/${process.getuid!()}`;
+const loaded = () => spawnSync("launchctl", ["print", `${domain}/${LABEL}`], { stdio: "ignore" }).status === 0;
+spawnSync("launchctl", ["bootout", `${domain}/${LABEL}`], { stdio: "ignore" });
+for (let i = 0; loaded(); i++) {
+  if (i === 60) throw new Error("The old worker did not stop within 30 seconds. Restart the Mac and run this again.");
+  await new Promise((done) => setTimeout(done, 500));
+}
+
 // Runs from its own copy, so editing or moving the source folder never changes the running worker.
 const app = join(HOME_DIR, "app");
 rmSync(app, { recursive: true, force: true });
@@ -38,8 +47,6 @@ const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const plist = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
 mkdirSync(join(plist, ".."), { recursive: true });
 writeFileSync(plist, readFileSync(join(root, "scripts/worker.plist"), "utf8").replaceAll("{{NODE}}", xml(node)).replaceAll("{{APP}}", xml(app)).replaceAll("{{LOGS}}", xml(logs)).replaceAll("{{LABEL}}", LABEL));
-const domain = `gui/${process.getuid!()}`;
-spawnSync("launchctl", ["bootout", `${domain}/${LABEL}`], { stdio: "ignore" });
 execFileSync("launchctl", ["bootstrap", domain, plist], { stdio: "inherit" });
 console.log(`\nThe worker is running and will start when you log in. Logs: ${logs}/worker.log`);
 process.exit(0);
