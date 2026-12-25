@@ -2,10 +2,11 @@
 // It goes through the real worker, queue and database functions; only Claude and the network are replaced.
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { dossierClaim, strategyClaim } from "@fairlead/core";
+import { dossierClaim, mailClaim, strategyClaim, type Mail } from "@fairlead/core";
 import { signJob } from "@fairlead/core/signing";
 import type { RunClaude } from "../apps/worker/src/claude.ts";
 import { processOne } from "../apps/worker/src/main.ts";
+import { fakeGmail } from "../tests/db/gmail.ts";
 import { admin, clean, SIGNING_KEY, signIn } from "../tests/db/local.ts";
 
 const PROFILE = {
@@ -62,7 +63,26 @@ const demoPlan = (contact: string | null) => ({
     { purpose: "linkedin_note", contact_id: contact, subject: "", body: "I built an API used by 5,000 people and would like to ask about your AI internship.", follow_up: "Is the internship still open?", follow_up_in_days: 6 },
   ],
 });
+const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const spoken = (n: number) => new Date(`${day(n)}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+const email = (n: number, from_name: string, from_email: string, subject: string, text: string): Mail =>
+  ({ id: `18c0000${n}`, thread: `18c0000${n}`, from_name, from_email, subject, text, snippet: text.slice(0, 120), received_at: new Date(Date.now() - (10 - n) * 3_600_000).toISOString(), sender_ok: true, bulk: false });
+const TEST_BY = `by ${spoken(2)}`, CALL_ON = `on ${spoken(3)} at 3 pm`;
+const inbox = [
+  email(1, "Setu Robotics Hiring", "no-reply@ashbyhq.com", "Your online test for Setu Robotics", `Thank you for your interest in the Forward Deployed Engineer, Graduate role. Please complete the online test ${TEST_BY}.`),
+  email(2, "Rohit Bansal", "rohit@kiran-systems.example", "Backend Engineering Intern: a short call", `Hi Asha, we liked your application. Can we have a 30 minute technical call ${CALL_ON}?`),
+  email(3, "Careers", "careers@vayu-energy.example", "Your application to Vayu Energy", "Thank you for applying to Vayu Energy. We will write to you within two weeks."),
+];
+const demoEmails = (prompt: string) => {
+  const id = (company: string) => prompt.match(new RegExp(`"id": "([0-9a-f-]{36})",\\s+"company": "${company}"`))?.[1] ?? null;
+  return { emails: [
+    { n: 1, kind: "assessment", application_id: id("Setu Robotics"), summary: "Setu Robotics asks you to finish an online test.", quote: `Please complete the online test ${TEST_BY}.`, clear: true, event: { date: day(2), words: TEST_BY } },
+    { n: 2, kind: "interview", application_id: id("Kiran Systems"), summary: "Rohit Bansal proposes a 30 minute technical call.", quote: `Can we have a 30 minute technical call ${CALL_ON}?`, clear: true, round: "technical", event: { date: day(3), words: CALL_ON } },
+    { n: 3, kind: "confirmation", application_id: null, summary: "Vayu Energy received your application.", quote: "Thank you for applying to Vayu Energy.", clear: true },
+  ] };
+};
 const runClaude: RunClaude = async (o) => {
+  if (o.schema === mailClaim) return { usage, output: demoEmails(o.prompt) };
   if (o.schema === dossierClaim) { o.onHits?.([review]); return { usage, output: demoResearch }; }
   if (o.schema === strategyClaim) return { usage, output: demoPlan(o.prompt.match(/"id": "([0-9a-f-]{36})"/)?.[1] ?? null) };
   if (o.schema && o.prompt.includes("a program marked lines")) return { usage, output: { messages: [] } };
@@ -113,11 +133,12 @@ await processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "demo" }, { run
 await worker.rpc("worker_heartbeat", { p_version: "demo", p_ready: true, p_detail: null, p_quota: { utilization: 0.42, rateLimitType: "seven_day", at: new Date().toISOString() } });
 const { data: apps } = await owner.from("applications").select("id, opportunities(title)");
 const of = (title: string) => apps!.find((a) => (a.opportunities as unknown as { title: string }).title === title)!.id;
-const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 await owner.from("applications").update({ stage: "shortlisted" }).eq("id", of("Applied AI Intern"));
 await owner.from("applications").update({ stage: "applied" }).eq("id", of("Backend Engineering Intern"));
 await owner.from("applications").update({ stage: "outreach", next_action: "Send the follow-up to the founder", next_action_due: day(-1) }).eq("id", of("Software Engineer I"));
 await owner.from("agent_jobs").insert(signJob({ kind: "strategy", params: { opportunity_id: first!.id } }, SIGNING_KEY));
 await processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "demo" }, { runClaude, getJson: async () => ({ status: 404, body: null }), getPageText: async (url) => (url === ABOUT ? { status: 200, text: aboutPage, links: ["mailto:priya@tarang-ai.example"] } : { status: 200, text: "Applied AI Intern. Python, LLM APIs, PostgreSQL." }) });
+await owner.from("agent_jobs").insert(signJob({ kind: "mail", params: {} }, SIGNING_KEY));
+await processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "demo" }, { runClaude, gmail: () => fakeGmail({ inbox, address: "asha@example.test" }).gmail });
 console.log("Demo data is ready. Local sign-in details are in .env.e2e.local");
 process.exit(0);

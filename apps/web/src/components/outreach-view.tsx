@@ -21,7 +21,7 @@ export function OutreachView({ messages, contacts, now }: { messages: OutreachRo
   return (
     <Page title="Outreach">
       <div className="mx-auto max-w-3xl space-y-8 p-6">
-        {threads.length === 0 ? <Empty title="No messages yet">Open a job and choose “Prepare application”. Drafts appear here for you to review. Fairlead never sends anything.</Empty> : <p className="text-muted">Fairlead never sends anything. Approve a draft, send it from your own account, then mark it as sent.</p>}
+        {threads.length === 0 ? <Empty title="No messages yet">Open a job and choose “Prepare application”. Drafts appear here for you to review. Fairlead never sends anything.</Empty> : <p className="text-muted">Fairlead never sends anything. Approve a draft, send it from your own account, then mark it as sent. An email sync also finds sent emails by address and subject.</p>}
         {GROUPS.map(([id, title]) => { const rows = groups.get(id); return rows && <section key={id}><h2 className="mb-3 font-semibold">{title} <span className="font-normal text-muted">{rows.length}</span></h2>{list(rows)}</section>; })}
         {done.length > 0 && <details><summary className="font-semibold">Finished <span className="font-normal text-muted">{done.length}</span></summary><div className="mt-3">{list(done)}</div></details>}
         {contacts.length > 0 && <section><h2 className="mb-1 font-semibold">People <span className="font-normal text-muted">{contacts.length}</span></h2><People contacts={contacts} act={act} pending={pending} /></section>}

@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { CONTACT_KINDS, jobRequest, profileSchema, PURPOSES, resumeContent, resumeFromProfile, ROLE_FAMILIES, STAGE_IDS, type ContactKind, type JobRequest, type RoleFamily } from "@fairlead/core";
+import { CONTACT_KINDS, jobRequest, profileSchema, PURPOSES, resumeContent, resumeFromProfile, ROLE_FAMILIES, STAGE_IDS, type ContactKind, type JobRequest, type RoleFamily, type Stage } from "@fairlead/core";
 import { signJob } from "@fairlead/core/signing";
 import { z } from "zod";
 import { requireOwner, serverDb } from "./auth";
@@ -39,9 +39,10 @@ export async function requestJob(request: JobRequest): Promise<Result> {
   if (!key) return fail("WORKER_SIGNING_KEY is not set on the server.");
   const job = signJob(parsed.data, key);
   const { error } = await db.from("agent_jobs").insert(job);
-  if (error?.code === "23505") return fail("A search is already running.");
+  if (error?.code === "23505") return fail(request.kind === "mail" ? "Your email is already being read." : "A search is already running.");
   if (error?.message.includes("daily_search_limit")) return fail("Three searches already ran today. The limit protects your Claude usage.");
   if (error?.message.includes("daily_plan_limit")) return fail("Twelve plans already ran today. The limit protects your Claude usage.");
+  if (error?.message.includes("daily_mail_limit")) return fail("Thirty of these already ran today. The limit protects your Claude usage.");
   if (error) return fail("The request could not be saved. Try again.");
   revalidatePath("/", "layout");
   return { ok: true, id: job.id };
@@ -231,6 +232,29 @@ export async function updateTask(id: string, change: "done" | "reopen" | "dismis
   const db = await requireOwner();
   const now = new Date().toISOString();
   const { error } = await db.from("application_tasks").update(change === "dismiss" ? { dismissed_at: now } : { done_at: change === "done" ? now : null }).eq("id", z.uuid().parse(id));
+  if (error) return fail("The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** What you decided about an email. The database applies it to the job in one step. */
+export async function decideEmail(id: string, action: "confirm" | "dismiss" | "undo", application: string | null, stage: Stage | null): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = z.object({ p_email: z.uuid(), p_action: z.enum(["confirm", "dismiss", "undo"]), p_application: z.uuid().nullable(), p_stage: z.enum(STAGE_IDS).nullable() })
+    .safeParse({ p_email: id, p_action: action, p_application: application, p_stage: stage });
+  if (!parsed.success) return fail("That change is not valid.");
+  if (action === "confirm" && !application) return fail("Choose the job first.");
+  const { error } = await db.rpc("decide_email", parsed.data);
+  if (error) return fail(error.message === "wrong_order" ? "This email was already handled. Reload the page." : "The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function updateMailSettings(change: { daily_check?: boolean; reminders?: boolean }): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = z.strictObject({ daily_check: z.boolean(), reminders: z.boolean() }).partial().safeParse(change);
+  if (!parsed.success) return fail("That change is not valid.");
+  const { error } = await db.from("mail_state").update(parsed.data).eq("id", true);
   if (error) return fail("The change was not saved. Try again.");
   revalidatePath("/", "layout");
   return { ok: true };

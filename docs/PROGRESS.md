@@ -3,17 +3,17 @@
 Updated 2026-12-25. Start here when resuming work.
 
 ## Done
-Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, CSV and JSON export, tests, CI, docs.
+Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, Gmail sync with a review queue, reply drafts, daily check and reminders, CSV and JSON export, tests, CI, docs.
 
 ## Next, in order
-1. Gmail: read-only sync, review queue, drafts, reminders to self. Daily check that also keeps Supabase active.
-2. Interviews, assessments and documents.
-3. Analytics.
-4. Encrypted backup and restore, including uploaded resume files.
+1. Interviews, assessments and documents.
+2. Analytics.
+3. Encrypted backup and restore, including uploaded resume files.
 
 ## Not verified yet
 - How the Word file looks in Microsoft Word. Its text, headings, bullets and links are tested, but Word is not installed on this Mac.
 - A full search including scoring in one run. Each half has worked with the real Claude, but not yet together.
+- Gmail with a real mailbox: whether Google accepts the new drafts-only permission, and whether an added reminder shows a notification on the phone.
 - Whether worker activity alone keeps the free Supabase project from pausing.
 
 ## Hosted setup, 2026-12-25
@@ -43,3 +43,8 @@ Core rules, database and access rules, Mac worker, search, matching, paste a job
 - 32 facts were kept, 20 of them verified. The first run accepted a one-word quote, so the check now asks for at least four words and for every figure to be on the page.
 - Two negative claims in one run were left out because code could not find their words. Dropping them silently made that company look better, so the app now links to the page.
 - Two runs needed one rewrite. After it, no line in any draft was marked. No public work address was found for anyone.
+
+## Gmail, 2026-12-25
+- Real Claude sorted 14 made-up emails twice, in 25 and 30 seconds, about 7.5k tokens in and 5.5k out with Haiku. The five-hour limit did not visibly move.
+- In both runs 13 of 14 came out as planned and none changed a job wrongly. A test called a "hiring challenge" went to review without need; the wording check now knows it. An email that told Claude to record an offer was ignored, and a fake HR round that asked for a fee went to review with a warning.
+- Two reply drafts took 4 and 5 seconds. One had a longer blank than the approval check knew, so any text in brackets now blocks approval.

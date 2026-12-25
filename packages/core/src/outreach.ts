@@ -120,6 +120,7 @@ export const PURPOSES = {
   linkedin_message: { label: "LinkedIn message", channel: "linkedin" },
   referral_request: { label: "Referral request", channel: "linkedin" },
   follow_up: { label: "Follow-up", channel: "email" },
+  reply: { label: "Reply", channel: "email" },
 } as const;
 export type Purpose = keyof typeof PURPOSES;
 /** LinkedIn's limit for a free account. Premium accounts get 300. */
@@ -141,6 +142,8 @@ export type StrategyClaim = z.infer<typeof strategyClaim>;
 export const repairClaim = z.object({ messages: z.array(z.object({ index: z.number().int().min(0).max(9), ...wording })).max(4) });
 export type RepairClaim = z.infer<typeof repairClaim>;
 
+/** A part Claude left for you, such as [times you are free]. The database refuses to approve a message that still has one. */
+export const BLANK = /\[[^\]\n]{1,200}\]/;
 export type Flag = { line: string; reason: string };
 export type DraftContact = { id: string; name: string };
 export type DraftContext = {
@@ -180,7 +183,7 @@ export function checkDraft(body: string, c: DraftContext): Flag[] {
   const shallow = shallowTerms(p);
   const known = p.skills.flatMap((s) => s.items);
   const flags: Flag[] = [];
-  for (const raw of body.split(/(?<=[.!?])\s+|\n+/)) {
+  for (const raw of body.split(/(?<=[.!?\]])\s+(?=[A-Z[])|(?<=[.!?])\s+|\n+/)) {
     const line = raw.trim();
     if (!line) continue;
     const link = (line.match(LINK) ?? []).find((u) => !allowed.includes(bare(u)) && !c.facts.toLowerCase().includes(bare(u).split("/")[0]!));

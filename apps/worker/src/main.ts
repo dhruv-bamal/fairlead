@@ -1,17 +1,32 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { makeRunClaude, QuotaError, type Usage } from "./claude.ts";
-import { loadConfig, VERSION, type Config } from "./config.ts";
+import { loadConfig, VERSION, type Config, readSecret } from "./config.ts";
 import type { JobContext } from "./context.ts";
 import { call, connect, type Db } from "./db.ts";
 import { getJson, getPageText } from "./fetch.ts";
+import { connectGmail, GmailSignInError, readCredentials } from "./gmail.ts";
 import { runJob } from "./jobs/index.ts";
+import { reportGmail } from "./jobs/mail.ts";
+import { istDate } from "./jobs/strategy.ts";
 import { errorText, log } from "./log.ts";
-import { verifyJob } from "@fairlead/core/signing";
+import { signJob, verifyJob } from "@fairlead/core/signing";
 
 type Row = { id: string; kind: string; payload: string; signature: string };
 const POLL_MS = 8_000;
 const HEARTBEAT_MS = 45_000;
 const JOB_TIMEOUT_MS = 25 * 60_000;
+const DAILY_FROM_HOUR = 8;
+/** Read from the Keychain for each job, so connecting Gmail needs no restart. */
+const gmail = () => { const c = readCredentials(); return c && connectGmail(c); };
+
+/** From 8 in the morning in India, asks for the day's check once. The database allows only one a day. */
+export async function startDaily(db: Db, signingKey: string, now = new Date()): Promise<boolean> {
+  const hour = Number(now.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }));
+  if (hour < DAILY_FROM_HOUR) return false;
+  const job = signJob({ kind: "daily", params: {} }, signingKey);
+  await call(db, "queue_daily", { p_id: job.id, p_payload: job.payload, p_signature: job.signature });
+  return true;
+}
 
 export async function processOne(db: Db, config: Pick<Config, "signingKey" | "claudeToken">, over: Partial<JobContext> = {}, stop?: AbortSignal): Promise<boolean> {
   const [row] = await call<Row[]>(db, "claim_job");
@@ -23,7 +38,7 @@ export async function processOne(db: Db, config: Pick<Config, "signingKey" | "cl
   // Events are written one after another so the live view keeps their real order.
   let chain: Promise<unknown> = Promise.resolve();
   const ctx: JobContext = {
-    jobId: row.id, db, getJson, getPageText, usage, signal: AbortSignal.any(signals),
+    jobId: row.id, db, getJson, getPageText, gmail, usage, signal: AbortSignal.any(signals),
     runClaude: config.claudeToken ? makeRunClaude(config.claudeToken) : () => Promise.reject(new Error("Claude is not signed in on the Mac. Run: npm run setup:worker")),
     emit: (kind, message, url) => {
       chain = chain.then(() => call(db, "log_agent_event", { p_job: row.id, p_kind: kind, p_message: message, p_url: url ?? null }))
@@ -62,10 +77,27 @@ async function main() {
   const beat = () =>
     call(db, "worker_heartbeat", { p_version: VERSION, p_ready: !!config.claudeToken, p_detail: config.claudeToken ? null : "Claude is not signed in on the Mac.", p_quota: null })
       .catch((e) => log("warn", "heartbeat.failed", { reason: errorText(e) }));
+  // Notices when Gmail is connected or disconnected, without a restart. A failed report is tried again.
+  let reported: string | null | undefined;
+  const checkGmail = async () => {
+    const saved = readSecret("gmail");
+    if (saved === reported) return;
+    await reportGmail(db, gmail()).then(() => { reported = saved; }, (e) => {
+      if (e instanceof GmailSignInError) reported = saved;
+      log("warn", "gmail.check_failed", { reason: errorText(e) });
+    });
+  };
   await beat();
-  const timer = setInterval(beat, HEARTBEAT_MS);
+  await checkGmail();
+  const timer = setInterval(() => void beat().then(checkGmail), HEARTBEAT_MS);
   log("info", "worker.ready", { version: VERSION, claude: !!config.claudeToken });
+  let asked = "";
+  let retry = 0;
   while (!stop.signal.aborted) {
+    if (asked !== istDate() && Date.now() > retry) {
+      retry = Date.now() + 5 * 60_000;
+      if (await startDaily(db, config.signingKey).catch((e) => (log("warn", "daily.failed", { reason: errorText(e) }), false))) asked = istDate();
+    }
     const worked = await processOne(db, config, {}, stop.signal).catch((e) => (log("warn", "poll.failed", { reason: errorText(e) }), false));
     if (!worked) await sleep(POLL_MS, undefined, { signal: stop.signal }).catch(() => {});
   }

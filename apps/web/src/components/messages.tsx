@@ -1,12 +1,13 @@
 "use client";
-import { CONTACT_KINDS, NOTE_LIMIT, PURPOSES, type Purpose } from "@fairlead/core";
+import { BLANK, CONTACT_KINDS, NOTE_LIMIT, PURPOSES, type Purpose } from "@fairlead/core";
 import clsx from "clsx";
 import { Copy, ExternalLink, Mail, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { addContact, addMessage, removeContact, updateMessage, type Result } from "@/lib/actions";
+import { addContact, addMessage, removeContact, requestJob, updateMessage, type Result } from "@/lib/actions";
 import type { Contact, Message } from "@/lib/data";
 import { dayLabel, stamp, today } from "@/lib/format";
+import { useGmail } from "./gmail";
 import { Button, Status, Tag } from "./ui";
 
 export type Act = (run: () => Promise<Result>, done?: string) => void;
@@ -23,7 +24,6 @@ export function useAct(reload?: () => Promise<void>): [boolean, Act] {
   })];
 }
 
-const BLANK = /\[[a-z][a-z ]{0,40}\]/i;
 const STATE = { draft: "Draft", approved: "Ready to send", sent: "Sent", replied: "Replied", no_reply: "No reply", dismissed: "Dismissed" } as const;
 const TONE = { draft: "", approved: "text-accent", sent: "", replied: "text-good", no_reply: "text-muted", dismissed: "text-muted" } as const;
 const external = "inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 whitespace-nowrap hover:bg-raised";
@@ -58,6 +58,7 @@ function Card({ message: m, contacts, act, pending, canSend = true }: { message:
   const over = m.purpose === "linkedin_note" ? m.body.length - NOTE_LIMIT : 0;
   const late = !!m.due_on && m.due_on <= today() && ["draft", "approved"].includes(m.status);
   const { contact } = m;
+  const gmail = useGmail();
 
   return (
     <article aria-label={`${label}${contact ? ` to ${contact.name}` : ""}`} className="rounded-lg border border-line bg-panel p-3.5">
@@ -106,6 +107,7 @@ function Card({ message: m, contacts, act, pending, canSend = true }: { message:
           {m.status === "approved" && (
             <>
               <Button onClick={() => void navigator.clipboard.writeText(m.body).then(() => toast.success("Copied"), () => toast.error("The message could not be copied. Select the text instead."))}><Copy size={13} aria-hidden /> Copy</Button>
+              {m.channel === "email" && contact?.email && gmail?.connected && gmail.can_draft && <Button disabled={pending || m.copying.busy || !!m.gmail_draft_at} onClick={() => act(() => requestJob({ kind: "gmail_draft", params: { message_id: m.id } }))}>{m.gmail_draft_at ? "In your Gmail drafts" : m.copying.busy ? "Saving on your Mac…" : "Save to Gmail drafts"}</Button>}
               {m.channel === "email" && contact?.email && <a className={external} href={`mailto:${encodeURIComponent(contact.email).replace("%40", "@")}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body.replace(/\n/g, "\r\n"))}`}><Mail size={13} aria-hidden /> Open in email</a>}
               {contact?.profile_url && <a className={external} href={contact.profile_url} target="_blank" rel="noreferrer noopener">Open profile <ExternalLink size={13} aria-hidden /></a>}
               <Button tone="primary" disabled={pending || !canSend} title={canSend ? undefined : "Send the first message first"} onClick={() => set({ status: "sent" }, "Marked as sent")}>I sent it</Button>
@@ -117,6 +119,7 @@ function Card({ message: m, contacts, act, pending, canSend = true }: { message:
           {m.sent_at && <span className="text-xs text-muted">Sent {stamp(m.sent_at)}{m.replied_at && `, replied ${stamp(m.replied_at)}`}</span>}
         </footer>
       )}
+      {m.status === "approved" && m.copying.error && !m.gmail_draft_at && <p role="alert" className="mt-2.5 text-xs text-bad">Not saved to Gmail: {m.copying.error}</p>}
       {m.status === "approved" && m.channel === "email" && !contact?.email && <p className="mt-2.5 text-xs text-muted">No public address was found{contact ? ` for ${contact.name}` : ""}. Send it from your own mail once you have one.</p>}
       {m.status === "approved" && m.purpose === "linkedin_note" && <p className="mt-2.5 text-xs text-muted">Free LinkedIn accounts can add a note to only a few invitations a month.</p>}
     </article>
@@ -138,7 +141,7 @@ function Words({ defaultValue = "", limit }: { defaultValue?: string; limit: num
 
 export function NewMessage({ application, contacts, act, pending }: { application: string; contacts: Contact[]; act: Act; pending: boolean }) {
   const [open, setOpen] = useState(false);
-  const [purpose, setPurpose] = useState<Exclude<Purpose, "follow_up">>("cold_email");
+  const [purpose, setPurpose] = useState<Exclude<Purpose, "follow_up" | "reply">>("cold_email");
   if (!open) return <Button onClick={() => setOpen(true)}>Write a message</Button>;
   return (
     <form className="space-y-3 rounded-lg border border-line p-3.5" action={(f) => act(async () => {
@@ -146,7 +149,7 @@ export function NewMessage({ application, contacts, act, pending }: { applicatio
       if (r.ok) setOpen(false);
       return r;
     }, "Draft saved")}>
-      <label className="block space-y-1.5"><span className="text-muted">Type</span><select value={purpose} onChange={(e) => setPurpose(e.target.value as typeof purpose)} className="field">{Object.entries(PURPOSES).filter(([id]) => id !== "follow_up").map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</select></label>
+      <label className="block space-y-1.5"><span className="text-muted">Type</span><select value={purpose} onChange={(e) => setPurpose(e.target.value as typeof purpose)} className="field">{Object.entries(PURPOSES).filter(([id]) => id !== "follow_up" && id !== "reply").map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</select></label>
       <label className="block space-y-1.5"><span className="text-muted">To</span><ContactSelect contacts={contacts} current={null} /></label>
       {PURPOSES[purpose].channel === "email" && <label className="block space-y-1.5"><span className="text-muted">Subject</span><input name="subject" maxLength={200} className="field" /></label>}
       <Words limit={purpose === "linkedin_note" ? NOTE_LIMIT : null} />

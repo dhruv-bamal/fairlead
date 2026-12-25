@@ -24,6 +24,9 @@ export function monthlyInr(job: Pick<Job, "comp_min" | "comp_max" | "comp_curren
   return job.comp_period === "year" ? top / 12 : top;
 }
 
+/** What each kind of work on the Mac is called. */
+export const JOB_NAMES: Record<string, string> = { discover: "Search", import: "Pasted job", match: "Scoring", verify: "Vacancy check", resume: "Resume", dossier: "Company research", strategy: "Application plan", mail: "Email sync", reply: "Reply draft", gmail_draft: "Copy to Gmail", daily: "Daily check" };
+
 const WORDS: Record<string, string> = {
   internship: "Internship", full_time: "Full-time", contract: "Contract", onsite: "On-site", hybrid: "Hybrid", remote: "Remote",
   direct_application: "Apply directly", referral: "Ask for a referral", recruiter_outreach: "Message the recruiter",

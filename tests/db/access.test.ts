@@ -6,7 +6,7 @@ import { admin, anon, clean, SIGNING_KEY, signIn } from "./local.ts";
 
 let owner: SupabaseClient, worker: SupabaseClient, stranger: SupabaseClient;
 const TABLES = ["profile", "agent_jobs", "agent_events", "worker_status", "companies", "company_boards",
-  "opportunities", "opportunity_sources", "matches", "applications", "application_events", "resumes", "contacts", "strategies", "application_tasks", "outreach"];
+  "opportunities", "opportunity_sources", "matches", "applications", "application_events", "resumes", "contacts", "strategies", "application_tasks", "outreach", "mail_state", "emails"];
 const discover = () => signJob({ kind: "discover", params: { target: 5 } }, SIGNING_KEY);
 const posting = (over: Record<string, unknown> = {}) => {
   const p = { company: "Acme AI", title: "Backend Intern", location: "Noida", ...over } as Record<string, string>;

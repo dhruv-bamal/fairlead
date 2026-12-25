@@ -6,7 +6,7 @@ import { HOME_DIR } from "./config.ts";
 import { createGuard, RECORD_TOOL, type Limits } from "./guard.ts";
 
 /** Cheapest model that does each step well. Research needs judgement across many tool calls. */
-export const MODELS = { extract: "haiku", research: "sonnet", match: "sonnet", tailor: "sonnet", dossier: "sonnet", strategy: "sonnet" } as const;
+export const MODELS = { extract: "haiku", research: "sonnet", match: "sonnet", tailor: "sonnet", dossier: "sonnet", strategy: "sonnet", mail: "haiku", reply: "sonnet" } as const;
 
 export type Usage = { model: string; turns: number; input_tokens: number; output_tokens: number };
 export type SearchHit = { url: string; title: string; text: string };

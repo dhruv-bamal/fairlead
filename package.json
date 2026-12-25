@@ -20,7 +20,8 @@
     "test:e2e": "playwright test",
     "demo": "tsx scripts/demo.ts",
     "setup:accounts": "tsx scripts/setup-accounts.ts",
-    "setup:worker": "tsx scripts/setup-worker.ts"
+    "setup:worker": "tsx scripts/setup-worker.ts",
+    "setup:gmail": "tsx scripts/setup-gmail.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

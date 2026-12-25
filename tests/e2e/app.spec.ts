@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { dossierClaim, strategyClaim } from "@fairlead/core";
+import { dossierClaim, strategyClaim, type Mail } from "@fairlead/core";
 import type { RunClaude } from "../../apps/worker/src/claude.ts";
 import { processOne } from "../../apps/worker/src/main.ts";
+import { fakeGmail } from "../db/gmail.ts";
 import { SIGNING_KEY, signIn } from "../db/local.ts";
 
 // Run `npx tsx scripts/demo.ts` first. Uses made-up data in the local database only.
@@ -14,7 +15,7 @@ const signInOnPage = async (page: Page) => {
 };
 
 test("signed-out visitors reach nothing", async ({ page, request }) => {
-  for (const path of ["/", "/jobs", "/board", "/outreach", "/resumes", "/profile", "/settings"]) {
+  for (const path of ["/", "/jobs", "/board", "/inbox", "/outreach", "/resumes", "/profile", "/settings"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/login$/);
   }
@@ -46,7 +47,8 @@ test.describe("signed in", () => {
   test.afterEach(() => expect(problems).toEqual([]));
 
   test("today shows goals and overdue work first", async ({ page }) => {
-    await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText("Due now");
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Interviews and assessments/, /^Due now/, /.*/, /.*/, /.*/].slice(0, await page.getByRole("heading", { level: 2 }).count()));
+    await expect(page.getByRole("link", { name: /Setu Robotics .*Assessment \(the email says “by/ })).toBeVisible();
     await expect(page.getByText("Overdue: Send the follow-up to the founder")).toBeVisible();
     await expect(page.getByRole("meter", { name: "Applications today" })).toHaveAttribute("aria-valuenow", "1");
     await page.screenshot({ path: "test-results/today.png" });
@@ -237,6 +239,61 @@ test.describe("signed in", () => {
     await expect(panel.getByText("Message to Dev Mehta approved")).toBeVisible();
   });
 
+  test("reviews an email, undoes an automatic change and drafts a reply", async ({ page }) => {
+    await expect(page.getByText("2 emails need your review.")).toBeVisible();
+    await page.getByRole("link", { name: "Open inbox" }).click();
+    const call = page.getByRole("article", { name: "Interview invitation from Rohit Bansal" });
+    await expect(call.getByText("Confirm the round and the date")).toBeVisible();
+    await expect(call.getByLabel("Move it to")).toHaveValue("technical_interview");
+    await page.screenshot({ path: "test-results/inbox.png" });
+
+    // A clear email moved this job by itself. Undo puts it back and asks you.
+    const auto = page.getByRole("article", { name: "Assessment from Setu Robotics Hiring" });
+    await expect(auto.getByText("Recorded automatically")).toBeVisible();
+    await expect(auto.getByText("Discovered → Assessment")).toBeVisible();
+    await auto.getByRole("button", { name: "Undo" }).click();
+    await expect(auto.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await auto.getByRole("button", { name: "Confirm" }).click();
+    await expect(auto.getByText("Confirmed by you")).toBeVisible();
+
+    // No saved job matches this one, so it cannot be confirmed without a choice.
+    const unknown = page.getByRole("article", { name: "Application received from Careers" });
+    await expect(unknown.getByText("No saved job matches this email")).toBeVisible();
+    await expect(unknown.getByRole("combobox").first()).toHaveValue("");
+    await unknown.getByRole("button", { name: "Dismiss" }).click();
+    await expect(unknown.getByText("Dismissed")).toBeVisible();
+
+    await call.getByRole("button", { name: "Confirm" }).click();
+    await expect(call.getByText("Applied → Technical interview")).toBeVisible();
+    await call.getByRole("button", { name: "Draft a reply" }).click();
+    await expect(call.getByRole("button", { name: "Drafting on your Mac…" })).toBeDisabled();
+    const worker = await signIn("worker", "worker");
+    const stored: Mail = { id: "18c00002", thread: "18c00002", from_name: "Rohit Bansal", from_email: "rohit@kiran-systems.example", subject: "Backend Engineering Intern: a short call", snippet: "", received_at: new Date().toISOString(), sender_ok: true, bulk: false, text: "Can we have a call?" };
+    const box = fakeGmail({ inbox: [stored], address: "asha@example.test" });
+    const usage = { model: "fake", turns: 1, input_tokens: 0, output_tokens: 0 };
+    const work = () => processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "fake" }, { gmail: () => box.gmail, runClaude: async () => ({ usage, output: { body: "Thank you for the invitation. The time works for me." } }) });
+    await work();
+    // Arrives without a reload.
+    await call.getByRole("link", { name: "See the reply draft" }).click();
+    const draft = page.getByRole("article", { name: "Reply to Rohit Bansal" });
+    await expect(draft.getByText("Hi Rohit,")).toBeVisible();
+    await draft.getByRole("button", { name: "Approve" }).click();
+    await draft.getByRole("button", { name: "Save to Gmail drafts" }).click();
+    await expect(draft.getByRole("button", { name: "Saving on your Mac…" })).toBeDisabled();
+    await work();
+    await expect(draft.getByRole("button", { name: "In your Gmail drafts" })).toBeDisabled();
+    expect(box.drafts).toMatchObject([{ to: "rohit@kiran-systems.example", answers: { thread: "18c00002" } }]);
+    await page.screenshot({ path: "test-results/reply.png" });
+
+    await page.goto("/settings");
+    await expect(page.getByText("Connected to asha@example.test")).toBeVisible();
+    await page.getByLabel(/^Check once a day/).uncheck();
+    await expect(page.getByLabel(/^Put a reminder in my inbox/)).toBeDisabled();
+    await page.getByLabel(/^Check once a day/).check();
+    await expect(page.getByLabel(/^Put a reminder in my inbox/)).toBeEnabled();
+    await page.screenshot({ path: "test-results/settings.png" });
+  });
+
   test("uploads a file, refuses a fake one and archives", async ({ page }) => {
     await page.goto("/resumes");
     const add = async (name: string, title: string, body: string) => {
@@ -272,7 +329,7 @@ test.describe("signed in", () => {
     await page.getByRole("button", { name: "Save profile" }).click();
     await expect(page.getByText("Profile saved")).toBeVisible();
     await page.goto("/jobs");
-    await expect(page.getByRole("button", { name: /^Score \d jobs$/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Score \d+ jobs?$/ })).toBeVisible();
   });
 
   test("exports CSV and works in dark mode", async ({ page }) => {

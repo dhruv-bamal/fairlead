@@ -11,6 +11,22 @@ You need a Supabase account, a Vercel account and a Claude Pro (or higher) subsc
    ```
 5. **Mac worker.** Run `npm run setup:worker`. It signs Claude in and installs a background service that starts at login.
 
+## Connect Gmail
+
+Optional. Without it, everything else works and you record replies yourself. Use the Google account whose address is on your resume. In Google's Personal mode only the account that created the client can sign in to it, and the sign-in does not end after seven days.
+
+1. Open [Personal mode](https://console.cloud.google.com/auth/overview/personal), choose **Create a new project** if asked, and set the application type to **Desktop app**. Accept the terms and choose **Continue**.
+2. Keep the **OAuth client created** window open. Google shows the client secret only once.
+3. In a new tab, [enable the Gmail API](https://console.cloud.google.com/apis/enableflow;apiid=gmail.googleapis.com) for that same project.
+4. In the project folder, run the command below. Paste the client ID and secret, then sign in and tick every box.
+   ```bash
+   npm run setup:gmail
+   ```
+
+It asks for three permissions: read email (`gmail.readonly`), create drafts (`gmail.drafts.create`) and add a message to your own inbox (`gmail.insert`). None of them can send. The setup refuses to save a sign-in that can. If Google does not accept the drafts permission, add `-- --without-drafts` and copy messages by hand.
+
+For a link to the app in the daily reminder, add `"siteUrl": "https://your-app.example"` to `~/Library/Application Support/Fairlead/config.json`.
+
 ## Everyday tasks
 
 | Task | Command |
@@ -19,3 +35,5 @@ You need a Supabase account, a Vercel account and a Claude Pro (or higher) subsc
 | Stop the worker | `launchctl bootout gui/$(id -u)/app.fairlead.worker` |
 | Update the worker after pulling changes | `npm run setup:worker` |
 | Replace the Claude token (it lasts a year) | `npm run setup:worker -- --new-token` |
+| Disconnect Gmail and cancel its access at Google | `npm run setup:gmail -- --disconnect` |
+| Sign in to Gmail again | `npm run setup:gmail` |

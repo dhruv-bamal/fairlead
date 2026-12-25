@@ -6,7 +6,7 @@ import { z } from "zod";
 
 export const VERSION = "0.1.0";
 export const HOME_DIR = process.env.FAIRLEAD_HOME ?? join(homedir(), "Library", "Application Support", "Fairlead");
-export const SECRETS = ["worker-password", "signing-key", "claude-token"] as const;
+export const SECRETS = ["worker-password", "signing-key", "claude-token", "gmail"] as const;
 export type SecretName = (typeof SECRETS)[number];
 
 /** Secrets live in the macOS Keychain. Environment variables are for tests and CI only. */
@@ -28,7 +28,18 @@ const settings = z.object({
   supabaseUrl: z.url(),
   supabaseKey: z.string().min(20),
   workerEmail: z.email(),
+  /** Only used for the link in the daily reminder. */
+  siteUrl: z.url({ protocol: /^https$/ }).optional(),
 });
+
+/** The app's address, for links in reminders. Missing is fine. */
+export function siteUrl(): string | undefined {
+  try {
+    return settings.shape.siteUrl.parse(JSON.parse(readFileSync(join(HOME_DIR, "config.json"), "utf8")).siteUrl);
+  } catch {
+    return undefined;
+  }
+}
 
 export function loadConfig() {
   mkdirSync(join(HOME_DIR, "empty"), { recursive: true, mode: 0o700 });

@@ -1,5 +1,5 @@
 import "server-only";
-import { recommendResume, type ContactKind, type Dossier, type Evidence, type Flag, type Purpose, type ResumeContent, type ResumeDetail, type ResumeInfo, type Stage } from "@fairlead/core";
+import { recommendResume, type ContactKind, type Dossier, type Evidence, type Flag, type MailKind, type Purpose, type ResumeContent, type ResumeDetail, type ResumeInfo, type Stage } from "@fairlead/core";
 import { requireOwner } from "./auth";
 
 type Part = { score: number; max: number; why: string };
@@ -95,7 +95,7 @@ export async function getJobs(): Promise<Job[]> {
   if (error) throw new Error(error.message);
   const tailoring = new Map<string, Job["tailoring"]>();
   for (const r of runs ?? []) {
-    const id = resumeTarget(r.payload);
+    const id = target(r.payload);
     if (id && !tailoring.has(id)) tailoring.set(id, { busy: ["queued", "running"].includes(r.status), error: r.status === "failed" ? r.error : null });
   }
   const used = (a: Job["application"] | Job["application"][]): Job["used"] => {
@@ -117,8 +117,11 @@ export type Contact = { id: string; name: string; title: string; kind: ContactKi
 export type Message = {
   id: string; application_id: string; parent_id: string | null; channel: "email" | "linkedin" | "other"; purpose: Purpose; subject: string; body: string; flags: Flag[];
   status: "draft" | "approved" | "sent" | "replied" | "no_reply" | "dismissed"; wait_days: number | null; due_on: string | null; sent_at: string | null; replied_at: string | null; edited: boolean;
-  author: "claude" | "owner"; created_at: string; contact: Contact | null;
+  author: "claude" | "owner"; created_at: string; contact: Contact | null; email_id: string | null; gmail_draft_at: string | null;
+  /** How the latest request to copy it into Gmail went. */
+  copying: Run;
 };
+type Run = { busy: boolean; error: string | null };
 export type Step = { id: string; application_id: string; text: string; kind: string; due_on: string | null; done_at: string | null; author: string };
 export type JobPlan = {
   strategy: { detail: { routes: { route: string; why: string }[]; summary: string; risks: string[]; researched: boolean }; profile_version: number; created_at: string } | null;
@@ -126,22 +129,36 @@ export type JobPlan = {
   run: { busy: boolean; error: string | null };
 };
 const CONTACT = "id, name, title, kind, profile_url, email, source_url, status";
-const MESSAGE = `id, application_id, parent_id, channel, purpose, subject, body, flags, status, wait_days, due_on, sent_at, replied_at, edited, author, created_at, contact:contacts(${CONTACT})`;
+const MESSAGE = `id, application_id, parent_id, channel, purpose, subject, body, flags, status, wait_days, due_on, sent_at, replied_at, edited, author, created_at, email_id, gmail_draft_at, contact:contacts(${CONTACT})`;
+type Saved = Omit<Message, "copying">;
+const IDLE: Run = { busy: false, error: null };
+
+/** The latest run for each job, email or message. */
+async function latestRuns(db: Awaited<ReturnType<typeof requireOwner>>, kind: string): Promise<Map<string, Run>> {
+  const { data } = await db.from("agent_jobs").select("status, error, payload").eq("kind", kind).order("requested_at", { ascending: false }).limit(40);
+  const runs = new Map<string, Run>();
+  for (const r of data ?? []) {
+    const id = target(r.payload);
+    if (id && !runs.has(id)) runs.set(id, { busy: ["queued", "running"].includes(r.status), error: r.status === "failed" ? r.error : null });
+  }
+  return runs;
+}
 
 export async function loadPlan(opportunity: string, application: string): Promise<JobPlan> {
   const db = await requireOwner();
-  const [{ data: strategy }, { data: steps }, { data: messages }, { data: job, error }, { data: runs }] = await Promise.all([
+  const [{ data: strategy }, { data: steps }, { data: messages }, { data: job, error }, { data: runs }, copies] = await Promise.all([
     db.from("strategies").select("detail, profile_version, created_at").eq("application_id", application).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     db.from("application_tasks").select("id, application_id, text, kind, due_on, done_at, author").eq("application_id", application).is("dismissed_at", null).order("due_on", { nullsFirst: false }).order("created_at").limit(60),
     db.from("outreach").select(MESSAGE).eq("application_id", application).neq("status", "dismissed").order("created_at").limit(100),
     db.from("opportunities").select(`company:companies!inner(id, dossier, dossier_at, contacts(${CONTACT}))`).eq("id", opportunity).is("companies.contacts.archived_at", null).single(),
     db.from("agent_jobs").select("status, error, payload").in("kind", ["dossier", "strategy"]).order("requested_at", { ascending: false }).limit(40),
+    latestRuns(db, "gmail_draft"),
   ]);
   if (error) throw new Error(error.message);
   const company = job.company as unknown as { id: string; dossier: Dossier | null; dossier_at: string | null; contacts: Contact[] };
-  const run = runs?.find((r) => resumeTarget(r.payload) === opportunity);
+  const run = runs?.find((r) => target(r.payload) === opportunity);
   return {
-    strategy: strategy as JobPlan["strategy"], steps: (steps ?? []) as Step[], messages: (messages ?? []) as unknown as Message[], contacts: company.contacts, company_id: company.id,
+    strategy: strategy as JobPlan["strategy"], steps: (steps ?? []) as Step[], messages: ((messages ?? []) as unknown as Saved[]).map((m) => ({ ...m, copying: copies.get(m.id) ?? IDLE })), contacts: company.contacts, company_id: company.id,
     dossier: company.dossier, dossier_at: company.dossier_at,
     run: { busy: !!run && ["queued", "running"].includes(run.status), error: run?.status === "failed" ? run.error : null },
   };
@@ -151,9 +168,9 @@ export type OutreachRow = Message & { job: { id: string; title: string; company:
 /** Messages across all jobs, for the Outreach page and the daily plan. */
 export async function getOutreach(): Promise<OutreachRow[]> {
   const db = await requireOwner();
-  const { data, error } = await db.from("outreach").select(`${MESSAGE}, application:applications!inner(opportunity:opportunities!inner(id, title, company:companies!inner(name)))`).neq("status", "dismissed").order("created_at", { ascending: false }).limit(1000);
+  const [{ data, error }, copies] = await Promise.all([db.from("outreach").select(`${MESSAGE}, application:applications!inner(opportunity:opportunities!inner(id, title, company:companies!inner(name)))`).neq("status", "dismissed").order("created_at", { ascending: false }).limit(1000), latestRuns(db, "gmail_draft")]);
   if (error) throw new Error(error.message);
-  return (data as unknown as (Message & { application: { opportunity: { id: string; title: string; company: { name: string } } } })[]).map(({ application, ...m }) => ({ ...m, job: { id: application.opportunity.id, title: application.opportunity.title, company: application.opportunity.company.name } }));
+  return (data as unknown as (Saved & { application: { opportunity: { id: string; title: string; company: { name: string } } } })[]).map(({ application, ...m }) => ({ ...m, copying: copies.get(m.id) ?? IDLE, job: { id: application.opportunity.id, title: application.opportunity.title, company: application.opportunity.company.name } }));
 }
 export async function getContacts(): Promise<(Contact & { company: string })[]> {
   const db = await requireOwner();
@@ -168,11 +185,11 @@ export async function getDueSteps(by: string): Promise<Step[]> {
   return (data ?? []) as Step[];
 }
 
-/** The job or kind of role a tailoring request was for. Read from the signed text, which is only ever displayed here. */
-function resumeTarget(payload: string): string | null {
+/** The job, kind of role, email or message a request was for. Read from the signed text, which is only ever displayed here. */
+function target(payload: string): string | null {
   try {
-    const { params } = JSON.parse(payload) as { params: { opportunity_id?: string; role_family?: string } };
-    return params.opportunity_id ?? params.role_family ?? null;
+    const { params } = JSON.parse(payload) as { params: { opportunity_id?: string; role_family?: string; email_id?: string; message_id?: string } };
+    return params.opportunity_id ?? params.role_family ?? params.email_id ?? params.message_id ?? null;
   } catch {
     return null;
   }
@@ -203,3 +220,38 @@ export async function getAgent() {
   return { runs: (runs ?? []) as AgentJob[], latest: latest as AgentJob | null, events: (events ?? []) as AgentEvent[], worker: worker as Worker, profileVersion: (profile?.version ?? null) as number | null };
 }
 export type Agent = Awaited<ReturnType<typeof getAgent>>;
+
+export type MailState = { connected: boolean; address: string | null; can_draft: boolean; can_remind: boolean; last_sync_at: string | null; error: string | null; daily_check: boolean; reminders: boolean };
+export async function getMailState(): Promise<{ state: MailState; review: number }> {
+  const db = await requireOwner();
+  const [{ data, error }, { count }] = await Promise.all([
+    db.from("mail_state").select("connected, address, can_draft, can_remind, last_sync_at, error, daily_check, reminders").single(),
+    db.from("emails").select("id", { count: "exact", head: true }).eq("status", "review"),
+  ]);
+  if (error) throw new Error(error.message);
+  return { state: data as MailState, review: count ?? 0 };
+}
+
+export type InboxEmail = {
+  id: string; thread_id: string | null; received_at: string; kind: MailKind; from_name: string; from_email: string; subject: string; summary: string; quote: string | null; application_id: string | null;
+  proposed_stage: Stage | null; event_on: string | null; event_words: string | null; reasons: string[]; status: "review" | "done" | "dismissed"; decided_by: "worker" | "owner" | null; from_stage: Stage | null; to_stage: Stage | null;
+  reply: Run & { drafted: boolean };
+};
+export async function getInbox() {
+  const db = await requireOwner();
+  const [{ data, error }, { data: applications }, { data: runs }, replies] = await Promise.all([
+    db.from("emails").select("id, thread_id, received_at, kind, from_name, from_email, subject, summary, quote, application_id, proposed_stage, event_on, event_words, reasons, status, decided_by, from_stage, to_stage, outreach(status)")
+      .neq("status", "ignored").order("received_at", { ascending: false }).limit(300),
+    db.from("applications").select("id, opportunity:opportunities!inner(id, title, company:companies!inner(name))").limit(1000),
+    db.from("agent_jobs").select("status, error").in("kind", ["mail", "daily"]).order("requested_at", { ascending: false }).limit(3),
+    latestRuns(db, "reply"),
+  ]);
+  if (error) throw new Error(error.message);
+  const jobs = (applications as unknown as { id: string; opportunity: { id: string; title: string; company: { name: string } } }[] | null ?? [])
+    .map((a) => ({ id: a.id, opportunity_id: a.opportunity.id, title: a.opportunity.title, company: a.opportunity.company.name })).sort((a, b) => a.company.localeCompare(b.company) || a.title.localeCompare(b.title));
+  return {
+    emails: (data as unknown as (Omit<InboxEmail, "reply"> & { outreach: { status: string }[] })[]).map(({ outreach, ...e }): InboxEmail => ({ ...e, reply: { ...(replies.get(e.id) ?? IDLE), drafted: outreach.some((m) => m.status !== "dismissed") } })),
+    jobs, syncing: !!runs?.some((r) => ["queued", "running"].includes(r.status)), error: runs?.[0]?.status === "failed" ? (runs[0].error as string | null) : null,
+  };
+}
+export type Inbox = Awaited<ReturnType<typeof getInbox>>;

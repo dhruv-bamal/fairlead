@@ -4,4 +4,4 @@
 
 **Why.** Cold messages go out under the owner's name, so a wrong claim costs more than the minute it takes to send one by hand. LinkedIn's terms rule out automated messages. A permission that does not exist cannot leak or be misused.
 
-**Cost.** Tracking depends on the owner marking messages as sent and answered. Reading Gmail can later suggest replies, but it will not change this rule.
+**Cost.** Tracking depends on the owner marking messages as sent and answered. Reading Gmail finds many of these on its own, and did not change this rule: see decision 5.

@@ -6,3 +6,4 @@ export * from "./evidence.ts";
 export * from "./scoring.ts";
 export * from "./resume.ts";
 export * from "./outreach.ts";
+export * from "./mail.ts";

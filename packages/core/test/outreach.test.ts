@@ -114,3 +114,8 @@ describe("building the plan", () => {
   it("keeps a short note within the limit", () => expect(composeMessage("linkedin_note", "x".repeat(150), contacts[0], profile).length).toBeLessThan(NOTE_LIMIT));
 });
 it("knows how old a posting is", () => expect([postingAge("2026-07-03", "2026-12-25"), postingAge("2026-12-25", "2026-12-25"), postingAge(null, "2026-12-25")]).toEqual([175, 0, null]));
+
+it("does not read the word after a blank as a name", () => {
+  const context = { profile: profileSchema.parse({ name: "Asha Example" }), company: "Acme", title: "Backend Intern", applyUrl: "https://acme.example", contacts: [], facts: "", skills: [] };
+  expect(checkDraft("[confirm the time] Could you share the link for the call?", context)).toEqual([]);
+});

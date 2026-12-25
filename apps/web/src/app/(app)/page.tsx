@@ -2,7 +2,7 @@ import Link from "next/link";
 import { SearchPanel } from "@/components/search-panel";
 import { Empty, Meter, Page, Score } from "@/components/ui";
 import { requireOwner } from "@/lib/auth";
-import { getAgent, getDueSteps, getJobs, getOutreach } from "@/lib/data";
+import { getAgent, getDueSteps, getJobs, getMailState, getOutreach } from "@/lib/data";
 import { today } from "@/lib/format";
 import { dailyPlan, GOALS, progress, type StageEvent } from "@/lib/plan";
 
@@ -12,15 +12,16 @@ export default async function TodayPage() {
   const db = await requireOwner();
   const since = new Date(new Date().getTime() - 90 * 86_400_000).toISOString();
   const now = today();
-  const [jobs, agent, messages, steps, { data: events }] = await Promise.all([
+  const [jobs, agent, messages, steps, { review }, { data: events }] = await Promise.all([
     getJobs(),
     getAgent(),
     getOutreach(),
-    getDueSteps(now),
+    getDueSteps(today(new Date(new Date().getTime() + 3 * 86_400_000))),
+    getMailState(),
     db.from("application_events").select("to_stage, created_at").eq("kind", "stage").gte("created_at", since).limit(1000),
   ]);
   const plan = dailyPlan(jobs, now, { steps, messages });
-  const done = progress((events ?? []) as StageEvent[], messages.flatMap((m) => m.sent_at ?? []), now);
+  const done = progress((events ?? []) as StageEvent[], messages.flatMap((m) => (m.purpose === "reply" ? [] : m.sent_at ?? [])), now);
   const goals = [["Applications", done.applications, GOALS.applications], ["Outreach", done.outreach, GOALS.outreach]] as const;
   const date = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
 
@@ -28,6 +29,7 @@ export default async function TodayPage() {
     <Page title={date}>
       <div className="mx-auto max-w-5xl space-y-6 p-6">
         {agent.profileVersion == null && <p className="rounded-lg border border-line bg-panel p-4">Add your profile first. Search and scoring depend on it. <Link href="/profile" className="text-accent underline">Go to profile</Link></p>}
+        {review > 0 && <p className="rounded-lg border border-line bg-panel p-4">{review} {review === 1 ? "email needs" : "emails need"} your review. <Link href="/inbox" className="text-accent underline">Open inbox</Link></p>}
         <section aria-label="Daily goals" className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3">
           {goals.map(([label, value, goal]) => (
             <div key={label} className="bg-panel p-4"><p className="text-muted">{label}</p><p className="mt-1 mb-2.5 text-xl font-semibold tabular-nums">{value} <span className="text-sm font-normal text-muted">of {goal} today</span></p><Meter value={value} max={goal} label={`${label} today`} /></div>
