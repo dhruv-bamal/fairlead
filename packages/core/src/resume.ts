@@ -82,7 +82,7 @@ const header = (p: Profile) => ({ name: p.name, email: p.email, phone: p.phone, 
 // ------------------------------------------------------------ checking a rewrite
 const WORDS: Record<string, string> = { two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12" };
 const clean = (s: string) => s.normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/[\u2010-\u2015]/g, "-");
-const numbers = (s: string) => {
+export const numbersIn = (s: string) => {
   const t = clean(s).toLowerCase().replace(/(\d),(?=\d{2,3}\b)/g, "$1");
   return [...(t.match(/\d+(?:\.\d+)?/g) ?? []), ...(t.match(/[a-z]+/g) ?? []).flatMap((w) => WORDS[w] ?? [])];
 };
@@ -108,14 +108,14 @@ const INFLATED = (
  * This catches new numbers, new names and tools, words taken from the posting, and inflated claims.
  * It cannot judge meaning, so the page still shows every rewrite beside the original.
  */
-export function unsupported(rewrite: string, source: string, postingTerms: string[] = [], knownSkills: string[] = []): string | null {
-  const known = new Set(numbers(source));
-  const number = numbers(rewrite).find((n) => !known.has(n));
+export function unsupported(rewrite: string, source: string, postingTerms: string[] = [], knownSkills: string[] = [], check = { inflated: true }): string | null {
+  const known = new Set(numbersIn(source));
+  const number = numbersIn(rewrite).find((n) => !known.has(n));
   if (number) return `The number ${number} is not in your profile here`;
   const term = [...postingTerms, ...knownSkills].find((t) => has(rewrite, t) && !has(source, t));
   if (term) return `“${term}” is not in your profile here`;
   const sourceWords = new Set(tokens(source).map(stem));
-  const inflated = INFLATED.find((w) => has(rewrite, w) && !has(source, w));
+  const inflated = check.inflated && INFLATED.find((w) => has(rewrite, w) && !has(source, w));
   if (inflated) return `“${inflated}” is not in your profile here`;
   // A capital, digit or symbol inside a sentence usually marks a name or a tool.
   for (const sentence of clean(rewrite).split(/(?<=[.!?:;])\s+/)) {
@@ -126,6 +126,14 @@ export function unsupported(rewrite: string, source: string, postingTerms: strin
 }
 
 const HEDGE = /course|exposure|learning|studying|basic|concept|fundamental|familiar|interest/i;
+/** Topics the profile knows only from a course, a basic level or exposure. */
+export const shallowTerms = (p: Profile) =>
+  p.skills.flatMap((s) => (isExposure(s.group) ? s.items : s.items.filter((i) => /\((basic|fundamentals|course)\)/i.test(i)))).map((i) => i.replace(/\(.*?\)|\bconcepts?\b|\bfundamentals\b/gi, "").trim());
+/** Says so when a sentence presents one of those topics as a real skill. */
+export const onlyExposure = (sentence: string, shallow: string[]): string | null => {
+  const term = HEDGE.test(sentence) ? undefined : shallow.find((t) => has(sentence, t));
+  return term ? `“${term}” is only coursework or exposure in your profile` : null;
+};
 
 /** Builds the resume from Claude's choices. Anything not backed by the profile goes back to the original words. */
 export function composeResume(p: Profile, claim: TailorClaim): { content: ResumeContent; detail: ResumeDetail } {
@@ -158,12 +166,12 @@ export function composeResume(p: Profile, claim: TailorClaim): { content: Resume
 
   // The headline and summary may draw on the whole profile, but a topic known only from a course must say so.
   const whole = [resumeText(resumeFromProfile(p)), ...p.education.flatMap((e) => [e.degree, e.period]), ...p.preferences.roles, p.preferences.graduation_year ?? ""].join("\n");
-  const shallow = p.skills.flatMap((s) => (isExposure(s.group) ? s.items : s.items.filter((i) => /\((basic|fundamentals|course)\)/i.test(i)))).map((i) => i.replace(/\(.*?\)|\bconcepts?\b|\bfundamentals\b/gi, "").trim());
+  const shallow = shallowTerms(p);
   const intro = (suggested: string, original: string) => {
     const next = suggested.replace(/\s+/g, " ").trim();
     if (!next || next === original) return original;
-    const vague = next.split(/(?<=[.!?])\s+/).flatMap((s) => (HEDGE.test(s) ? [] : shallow.filter((t) => has(s, t))))[0];
-    const reason = vague ? `“${vague}” is only coursework or exposure in your profile` : unsupported(next, whole, terms);
+    const vague = next.split(/(?<=[.!?])\s+/).map((s) => onlyExposure(s, shallow)).find(Boolean);
+    const reason = vague ?? unsupported(next, whole, terms);
     if (reason) {
       returned.push({ original, suggested: next, reason });
       return original;

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { SearchPanel } from "@/components/search-panel";
 import { Empty, Meter, Page, Score } from "@/components/ui";
 import { requireOwner } from "@/lib/auth";
-import { getAgent, getJobs } from "@/lib/data";
+import { getAgent, getDueSteps, getJobs, getOutreach } from "@/lib/data";
 import { today } from "@/lib/format";
 import { dailyPlan, GOALS, progress, type StageEvent } from "@/lib/plan";
 
@@ -11,14 +11,16 @@ export const metadata = { title: "Today" };
 export default async function TodayPage() {
   const db = await requireOwner();
   const since = new Date(new Date().getTime() - 90 * 86_400_000).toISOString();
-  const [jobs, agent, { data: events }] = await Promise.all([
+  const now = today();
+  const [jobs, agent, messages, steps, { data: events }] = await Promise.all([
     getJobs(),
     getAgent(),
+    getOutreach(),
+    getDueSteps(now),
     db.from("application_events").select("to_stage, created_at").eq("kind", "stage").gte("created_at", since).limit(1000),
   ]);
-  const now = today();
-  const plan = dailyPlan(jobs, now);
-  const done = progress((events ?? []) as StageEvent[], now);
+  const plan = dailyPlan(jobs, now, { steps, messages });
+  const done = progress((events ?? []) as StageEvent[], messages.flatMap((m) => m.sent_at ?? []), now);
   const goals = [["Applications", done.applications, GOALS.applications], ["Outreach", done.outreach, GOALS.outreach]] as const;
   const date = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
 
@@ -40,8 +42,8 @@ export default async function TodayPage() {
             <section key={group.title}>
               <h2 className="mb-2 font-semibold">{group.title}</h2>
               <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
-                {group.tasks.map(({ job, label, late }) => (
-                  <li key={job.id}>
+                {group.tasks.map(({ job, label, late, key }) => (
+                  <li key={key ?? job.id}>
                     <Link href={`/jobs?job=${job.id}`} className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 hover:bg-raised">
                       <Score value={job.match?.score} />
                       <span className="truncate"><span className="font-medium">{job.title}</span> <span className="text-muted">{job.company.name}</span></span>

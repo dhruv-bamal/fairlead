@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { dossierClaim, strategyClaim } from "@fairlead/core";
 import type { RunClaude } from "../../apps/worker/src/claude.ts";
 import { processOne } from "../../apps/worker/src/main.ts";
 import { SIGNING_KEY, signIn } from "../db/local.ts";
@@ -13,7 +14,7 @@ const signInOnPage = async (page: Page) => {
 };
 
 test("signed-out visitors reach nothing", async ({ page, request }) => {
-  for (const path of ["/", "/jobs", "/board", "/resumes", "/profile", "/settings"]) {
+  for (const path of ["/", "/jobs", "/board", "/outreach", "/resumes", "/profile", "/settings"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/login$/);
   }
@@ -158,6 +159,82 @@ test.describe("signed in", () => {
     await expect(resume.getByText("“Docker” is not in your profile here.")).toBeVisible();
     await expect(resume.getByRole("listitem").filter({ hasText: "Built an API with 8 endpoints and per-user access rules." })).toBeVisible();
     await page.screenshot({ path: "test-results/resume.png" });
+  });
+
+  test("a message needs approval, and sending it dates the follow-up", async ({ page }) => {
+    await page.goto("/outreach");
+    await expect(page.getByRole("heading", { name: /Drafts to review 2/ })).toBeVisible();
+    await page.screenshot({ path: "test-results/outreach.png", fullPage: true });
+    // A line that code could not support must be confirmed by hand first.
+    const note = page.getByRole("article", { name: "LinkedIn invitation note to Priya Nair" });
+    await expect(note.getByText("“I built an API used by 5,000 people and would like to ask about your AI internship.”")).toBeVisible();
+    await expect(note.getByRole("button", { name: "Approve" })).toBeDisabled();
+    await note.getByRole("button", { name: "Edit" }).click();
+    await note.getByLabel("Message").fill("Hi Priya, I built a link shortener API and would like to ask about your AI internship.");
+    await note.getByRole("button", { name: "Save" }).click();
+    await expect(note.getByRole("button", { name: "Approve" })).toBeEnabled();
+
+    const email = page.getByRole("article", { name: "Email to Priya Nair" });
+    await expect(email.getByRole("button", { name: "I sent it" })).toHaveCount(0);
+    await email.getByRole("button", { name: "Approve" }).click();
+    const href = (await email.getByRole("link", { name: "Open in email" }).getAttribute("href"))!;
+    expect(href).toMatch(/^mailto:priya@tarang-ai\.example\?subject=Applied%20AI%20Intern/);
+    expect(decodeURIComponent(href)).toContain("Best regards,\r\nAsha Example");
+    await email.getByRole("button", { name: "I sent it" }).click();
+    await expect(page.getByRole("heading", { name: /Waiting for a reply 1/ })).toBeVisible();
+    await expect(page.getByRole("article", { name: "Follow-up to Priya Nair" }).getByText(/^Send on \d+ \w+ if there is no reply\.$/)).toBeVisible();
+    await page.goto("/");
+    await expect(page.getByRole("meter", { name: "Outreach today" })).toHaveAttribute("aria-valuenow", "1");
+
+    await page.goto("/jobs");
+    await page.getByRole("button", { name: /Applied AI Intern/ }).click();
+    const panel = page.getByRole("dialog", { name: "Applied AI Intern" });
+    await expect(panel.getByText("Personal opinions, not facts.")).toBeVisible();
+    await expect(panel.getByText("This made-up claim")).toHaveCount(0);
+    await expect(panel.getByText(/^A possible warning on tarang-ai\.example could not be confirmed/)).toBeVisible();
+    const step = panel.getByRole("checkbox", { name: "Send Priya Nair the approved email" });
+    await step.check();
+    await expect(panel.getByText("Done: Send Priya Nair the approved email")).toBeVisible();
+    await expect(step).toBeChecked();
+    await panel.getByRole("heading", { name: "Application plan" }).evaluate((e) => e.scrollIntoView());
+    await page.screenshot({ path: "test-results/plan.png" });
+    await panel.getByRole("heading", { name: "Company research" }).evaluate((e) => e.scrollIntoView());
+    await page.screenshot({ path: "test-results/research.png" });
+    await panel.getByRole("button", { name: "They replied" }).click();
+    await expect(panel.getByText("Shortlisted → Response received")).toBeVisible();
+  });
+
+  test("prepares an application from the panel, with your own person and message", async ({ page }) => {
+    const worker = await signIn("worker", "worker");
+    await page.goto("/jobs");
+    await page.getByRole("button", { name: /Machine Learning Intern/ }).click();
+    const panel = page.getByRole("dialog", { name: "Machine Learning Intern" });
+    await panel.getByRole("button", { name: "Shortlist and prepare" }).click();
+    await expect(panel.getByRole("button", { name: "Working on your Mac…" })).toBeDisabled();
+    await expect(panel.getByText("Discovered → Shortlisted")).toBeVisible();
+    const usage = { model: "fake", turns: 1, input_tokens: 0, output_tokens: 0 };
+    const runClaude: RunClaude = async (o) => ({ usage, output: o.schema === dossierClaim ? { facts: [], people: [], not_found: ["Everything"] } : o.schema === strategyClaim ? {
+      routes: [{ route: "direct_application", why: "Nobody was found to write to." }], summary: "Apply through the form.", risks: [], steps: [{ text: "Apply on the site", kind: "apply", in_days: 1 }, { text: "Look for alumni there", kind: "check", in_days: 2 }],
+      messages: [{ purpose: "cold_email", contact_id: null, subject: "Machine Learning Intern", body: "Is the internship open to 2027 graduates?", follow_up: "", follow_up_in_days: 5 }],
+    } : null });
+    await processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "fake" }, { runClaude, getJson: async () => ({ status: 404, body: null }), getPageText: async () => ({ status: 200, text: "Machine Learning Intern" }) });
+    // Arrives without a reload.
+    await expect(panel.getByText("Apply through the form.")).toBeVisible();
+    await expect(panel.getByText("Nobody was found on public pages.")).toBeVisible();
+    const email = panel.getByRole("article", { name: "Email" });
+    await expect(email.getByRole("button", { name: "Approve" })).toBeDisabled();
+    await panel.getByRole("button", { name: "Add a person" }).click();
+    await panel.getByLabel("Name", { exact: true }).fill("Dev Mehta");
+    await panel.getByLabel("Work email").fill("dev@chakra.example");
+    await panel.getByRole("button", { name: "Save", exact: true }).first().click();
+    await expect(panel.getByText("Added by you")).toBeVisible();
+    await email.getByRole("button", { name: "Edit" }).click();
+    await email.getByRole("combobox").selectOption({ label: "Dev Mehta, Recruiter" });
+    await email.getByRole("button", { name: "Save" }).click();
+    // Choosing a person fills in the greeting.
+    await expect(panel.getByRole("article", { name: "Email to Dev Mehta" }).getByText("Hi Dev,")).toBeVisible();
+    await panel.getByRole("article", { name: "Email to Dev Mehta" }).getByRole("button", { name: "Approve" }).click();
+    await expect(panel.getByText("Message to Dev Mehta approved")).toBeVisible();
   });
 
   test("uploads a file, refuses a fake one and archives", async ({ page }) => {

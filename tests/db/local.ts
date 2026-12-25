@@ -36,7 +36,7 @@ export async function signIn(label: string, role?: "owner" | "worker"): Promise<
 export async function clean() {
   const never = "00000000-0000-0000-0000-000000000000";
   await admin.from("application_events").delete().gt("id", 0);
-  for (const t of ["applications", "resumes", "opportunities", "companies", "agent_jobs"]) {
+  for (const t of ["outreach", "strategies", "application_tasks", "contacts", "applications", "resumes", "opportunities", "companies", "agent_jobs"]) {
     const { error } = await admin.from(t).delete().neq("id", never);
     if (error) throw error;
   }

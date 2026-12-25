@@ -1,14 +1,15 @@
 "use client";
-import { ROLE_FAMILIES, STAGES, stageLabel, type EvidenceField, type RoleFamily, type Stage } from "@fairlead/core";
+import { OLD_POSTING_DAYS, postingAge, ROLE_FAMILIES, STAGES, stageLabel, type EvidenceField, type RoleFamily, type Stage } from "@fairlead/core";
 import { ExternalLink, FileText, RefreshCw, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { getHistory, requestJob, updateApplication } from "@/lib/actions";
 import type { Job } from "@/lib/data";
-import { dayLabel, pay, stamp, word } from "@/lib/format";
+import { dayLabel, pay, stamp, today, word } from "@/lib/format";
+import { JobPlanSections } from "./job-plan";
 import { ResumeLinks } from "./resume-links";
-import { Button, Meter, Status, Tag } from "./ui";
+import { Bullets, Button, Meter, Section, Status, Tag } from "./ui";
 
 const CRITERIA = { skills: "Skills", role_fit: "Role fit", eligibility: "Eligibility", evidence: "Proof of work", preferences: "Preferences" } as const;
 
@@ -24,11 +25,6 @@ export function JobSheet({ job, profileVersion, onClose }: { job: Job | null; pr
     </Dialog.Root>
   );
 }
-
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="border-t border-line px-6 py-5"><h3 className="mb-3 font-semibold">{title}</h3>{children}</section>
-);
-const Bullets = ({ items }: { items: string[] }) => <ul className="list-disc space-y-1 pl-4 marker:text-muted">{items.map((i) => <li key={i}>{i}</li>)}</ul>;
 
 function Body({ job, profileVersion }: { job: Job; profileVersion: number | null }) {
   const [pending, start] = useTransition();
@@ -46,6 +42,7 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
       if (r.ok) toast.message(done);
       else toast.error(r.message);
     });
+  const age = postingAge(job.posted_on, today());
   const stale = match && profileVersion != null && match.profile_version < profileVersion;
 
   const facts: [string, string | null, EvidenceField | null][] = [
@@ -86,6 +83,7 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
           <Button onClick={() => ask("verify", "Checking on your Mac")} disabled={pending}><RefreshCw size={13} aria-hidden /> Check if open</Button>
         </div>
         <p className="mt-3 text-xs text-muted">{job.verification_note ?? "Not checked yet"}{job.verified_at && ` · ${stamp(job.verified_at)}`}</p>
+        {age != null && age > OLD_POSTING_DAYS && <p className="mt-2 text-xs text-warn">Posted {age} days ago. It may be filled or always open, so ask before you spend time on it.</p>}
       </div>
 
       <Section title={match ? `Match: ${match.score} out of 100` : "Match"}>
@@ -118,6 +116,8 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
           </div>
         </Section>
       )}
+
+      <JobPlanSections job={job} profileVersion={profileVersion} />
 
       <Section title="Resume">
         <div className="space-y-3">
@@ -175,19 +175,21 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
 
       <Section title="Sources and history">
         <ul className="space-y-1.5 text-xs">{job.sources.map((s) => <li key={s.url} className="truncate"><a href={s.url} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">{s.url.replace(/^https:\/\//, "")}</a> <span className="text-muted">seen {stamp(s.seen_at)}</span></li>)}</ul>
-        <History id={app.id} version={`${app.stage}${app.next_action}${app.next_action_due}${app.resume_id}`} />
+        <History job={job} />
       </Section>
     </>
   );
 }
 
-function History({ id, version }: { id: string; version: string }) {
+function History({ job }: { job: Job }) {
+  const { id } = job.application;
   const [events, setEvents] = useState<Awaited<ReturnType<typeof getHistory>> | null>(null);
   useEffect(() => {
     let current = true;
     void getHistory(id).then((e) => current && setEvents(e));
     return () => { current = false; };
-  }, [id, version]);
+    // The job object is new after every refresh, so steps and messages show up here as well.
+  }, [id, job]);
   if (!events) return <p className="mt-4 text-xs text-muted">Loading history…</p>;
   return (
     <ol className="mt-4 space-y-1.5 text-xs">

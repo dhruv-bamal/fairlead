@@ -1,6 +1,7 @@
 import { EVIDENCE_FIELDS, type Evidence, type EvidenceField, type OpportunityClaim } from "./domain.ts";
 
-const norm = (s: string) =>
+/** Same letters, same text: ignores case, spacing and curly punctuation. */
+export const normalText = (s: string) =>
   s.toLowerCase().normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/[\u2010-\u2015]/g, "-").replace(/\s+/g, " ").trim();
 
 const present: Record<EvidenceField, (c: OpportunityClaim) => boolean> = {
@@ -34,13 +35,13 @@ export function findPpo(pageText: string): string | null {
  * supporting quote really appears in page text that the worker fetched itself, from apply_url.
  */
 export function gradeEvidence(claim: OpportunityClaim, pageText: string | null, authoritative: EvidenceField[] = []): Evidence {
-  const page = pageText ? norm(pageText) : "";
+  const page = pageText ? normalText(pageText) : "";
   const out: Evidence = {};
   for (const field of EVIDENCE_FIELDS) {
     const quote = claim.quotes[field];
     if (!present[field](claim)) out[field] = { status: "unavailable" };
     else if (authoritative.includes(field)) out[field] = { status: "verified", source_url: claim.apply_url };
-    else if (quote && page.includes(norm(quote))) out[field] = { status: "verified", quote, source_url: claim.apply_url };
+    else if (quote && page.includes(normalText(quote))) out[field] = { status: "verified", quote, source_url: claim.apply_url };
     else out[field] = { status: "estimated", ...(quote ? { quote } : {}) };
   }
   return out;

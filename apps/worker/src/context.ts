@@ -10,7 +10,7 @@ export type JobContext = {
   db: Db;
   runClaude: RunClaude;
   getJson: GetJson;
-  getPageText: (url: string) => Promise<{ status: number; text: string }>;
+  getPageText: (url: string) => Promise<{ status: number; text: string; links?: string[] }>;
   emit: (kind: EventKind, message: string, url?: string) => void;
   onQuota: (info: unknown) => void;
   signal: AbortSignal;

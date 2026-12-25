@@ -4,35 +4,14 @@ import type { JobContext } from "../context.ts";
 import { call } from "../db.ts";
 import { tailorSystem, untrusted } from "../prompts.ts";
 import { loadProfile } from "./discover.ts";
-import { checkVacancy } from "./record.ts";
+import { readPosting } from "./posting.ts";
 
 type Target = Extract<JobRequest, { kind: "resume" }>["params"];
-
-/** Reads the full posting again, because only a short summary of it is saved. */
-async function posting(ctx: JobContext, id: string) {
-  const { data: o, error } = await ctx.db
-    .from("opportunities")
-    .select("id, title, role_family, description, skills, experience_text, eligibility, apply_url, external_id, companies(name)")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!o) throw new Error("That job is no longer saved.");
-  ctx.emit("stage", "Reading the full posting", o.apply_url);
-  const checked = await checkVacancy(ctx, o.apply_url, o.title, o.external_id);
-  await call(ctx.db, "record_verification", { p_job: ctx.jobId, p_opportunity: o.id, p_vacancy: checked.vacancy, p_note: checked.note });
-  if (checked.vacancy === "closed") throw new Error("This job has closed, so no resume was made.");
-  const { title, description, skills, experience_text, eligibility } = o;
-  return {
-    row: o,
-    company: (o.companies as unknown as { name: string }).name,
-    text: { title, summary: description, skills, experience: experience_text, eligibility, full_text: checked.page?.slice(0, 9000) ?? null },
-  };
-}
 
 /** This run sees the profile without contact details, and has no web access and no tools. */
 export async function tailorResume(ctx: JobContext, target: Target) {
   const { profile, version } = await loadProfile(ctx);
-  const job = "opportunity_id" in target ? await posting(ctx, target.opportunity_id) : null;
+  const job = "opportunity_id" in target ? await readPosting(ctx, target.opportunity_id, "This job has closed, so no resume was made.") : null;
   const role = "role_family" in target ? ROLE_FAMILIES[target.role_family] : null;
   if (ctx.signal.aborted) throw new Error("Stopped.");
 
@@ -51,7 +30,7 @@ export async function tailorResume(ctx: JobContext, target: Target) {
     p_job: ctx.jobId,
     p: {
       kind: job ? "job" : "role",
-      title: job ? `${job.company}, ${job.row.title}` : `${role} roles`,
+      title: job ? `${job.company.name}, ${job.row.title}` : `${role} roles`,
       role_family: job ? job.row.role_family : "role_family" in target ? target.role_family : null,
       opportunity_id: job?.row.id ?? null,
       content, detail, profile_version: version,

@@ -3,15 +3,13 @@
 Updated 2026-12-25. Start here when resuming work.
 
 ## Done
-Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, CSV and JSON export, tests, CI, docs.
+Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, CSV and JSON export, tests, CI, docs.
 
 ## Next, in order
-1. Owner presses Score on the six jobs from the first search, then review the scores.
-2. Application strategy, company dossier for shortlisted jobs, outreach drafts and tracking.
-3. Gmail: read-only sync, review queue, drafts, reminders to self. Daily check that also keeps Supabase active.
-4. Interviews, assessments and documents.
-5. Analytics.
-6. Encrypted backup and restore, including uploaded resume files.
+1. Gmail: read-only sync, review queue, drafts, reminders to self. Daily check that also keeps Supabase active.
+2. Interviews, assessments and documents.
+3. Analytics.
+4. Encrypted backup and restore, including uploaded resume files.
 
 ## Not verified yet
 - How the Word file looks in Microsoft Word. Its text, headings, bullets and links are tested, but Word is not installed on this Mac.
@@ -19,7 +17,7 @@ Core rules, database and access rules, Mac worker, search, matching, paste a job
 - Whether worker activity alone keeps the free Supabase project from pausing.
 
 ## Hosted setup, 2026-12-25
-- Supabase project in Mumbai with both migrations applied and public sign-up closed (a real attempt was refused).
+- Supabase project in Mumbai with all migrations applied and public sign-up closed (a real attempt was refused).
 - Vercel production deployment from the command line, functions in Mumbai. GitHub pushes do not deploy yet.
 - Checked from outside: every page leads to sign-in, tables and functions refuse strangers, no secret appears in browser files.
 
@@ -31,8 +29,17 @@ Core rules, database and access rules, Mac worker, search, matching, paste a job
 - Ten of the pages it read and skipped were checked by hand. All ten were closed.
 - Tokens, including cached input: Haiku 73k in and 9k out, Sonnet 256k in and 8k out. The five-hour limit moved from 20% to 21% and the weekly limit stayed at 41%, during the holiday promotion that halves usage.
 - Scoring failed: Zod wrote a newer JSON Schema draft than Claude's program accepts. Fixed, and `apps/worker/test/claude.test.ts` now starts the real program. Scoring the same six jobs then took 46 seconds and about 17k tokens in, 7k out.
-- Both Enterpret internships mention a PPO that was saved as unknown, because Claude only saw the first 3,500 characters. Code now looks for it too.
+- Two internships mention a PPO that was saved as unknown, because Claude only saw the first 3,500 characters. Code now looks for it too.
 
 ## Resumes, 2026-12-25
 - Trial run with the real Claude and the real profile on two saved jobs, without saving to the live app: 10 and 12 seconds, about 6k tokens in and 1.5k out each. Both fit one page. Claude reworded only the headline and summary, and no check failed.
 - The full profile runs to two pages. Tailored copies leave out Class X and XII and say so.
+
+## Scores, 2026-12-25
+- The owner's first scoring run on the live app took 54 seconds without errors. It showed two gaps, now fixed: scoring read a short summary and not the full posting, and it ignored how old a posting was.
+
+## Plans and outreach, 2026-12-25
+- Three trial runs with the real Claude and the real profile, without saving to the live app: 76 to 90 seconds each, 73k to 109k tokens in including cached input, about 8k out. The five-hour limit moved by about 2% a plan or less.
+- 32 facts were kept, 20 of them verified. The first run accepted a one-word quote, so the check now asks for at least four words and for every figure to be on the page.
+- Two negative claims in one run were left out because code could not find their words. Dropping them silently made that company look better, so the app now links to the page.
+- Two runs needed one rewrite. After it, no line in any draft was marked. No public work address was found for anyone.

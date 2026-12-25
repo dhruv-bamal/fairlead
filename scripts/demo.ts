@@ -2,6 +2,7 @@
 // It goes through the real worker, queue and database functions; only Claude and the network are replaced.
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { dossierClaim, strategyClaim } from "@fairlead/core";
 import { signJob } from "@fairlead/core/signing";
 import type { RunClaude } from "../apps/worker/src/claude.ts";
 import { processOne } from "../apps/worker/src/main.ts";
@@ -34,7 +35,37 @@ const demoResume = {
   skills: [{ id: "s0", items: ["Python", "TypeScript"] }], experience: [], achievements: [], certifications: [], wanted_terms: ["Python", "LLM APIs", "PostgreSQL"],
   projects: [{ id: "p0", bullets: [{ id: "p0.0", text: "Built a scalable API that serves 5,000 customers." }] }], notes: ["You lead with your API project, the closest proof of the backend work."],
 };
+const ABOUT = "https://tarang-ai.example/about";
+const aboutPage = "Tarang AI builds phone agents for clinics. Priya Nair, founder. Write to priya@tarang-ai.example. We use Python and PostgreSQL. Our interviews have a small build task and one conversation.";
+const review = { url: "https://reviews.example/tarang-ai", title: "Tarang AI reviews", text: "Good mentors, but releases can mean late evenings." };
+const demoResearch = {
+  facts: [
+    { topic: "business", text: "Tarang AI makes phone agents that book clinic visits.", quote: "Tarang AI builds phone agents for clinics", source_url: ABOUT },
+    { topic: "technology", text: "The team works in Python and PostgreSQL.", quote: "We use Python and PostgreSQL", source_url: ABOUT },
+    { topic: "hiring", text: "Interviews are a small build task and one conversation.", quote: "Our interviews have a small build task", source_url: ABOUT },
+    { topic: "reviews", text: "One reviewer says the mentors are good but releases can run late.", quote: "releases can mean late evenings", source_url: review.url },
+    { topic: "red_flags", text: "This made-up claim is not in its source, so only the link is kept.", quote: "a claim that is not on any page", source_url: ABOUT },
+  ],
+  people: [{ name: "Priya Nair", title: "Founder", kind: "founder", profile_url: null, email: "priya@tarang-ai.example", source_url: ABOUT }],
+  not_found: ["Team size"],
+};
+const demoPlan = (contact: string | null) => ({
+  routes: [{ route: "founder_outreach", why: "The team is small and the founder's work address is public." }, { route: "direct_application", why: "The form is open, so apply on the same day." }],
+  summary: "Write to the founder with one clear project, then apply through the form. Your API work fits, and the gap is a project that uses a language model.",
+  risks: ["The posting asks for LLM APIs, which your profile does not show."],
+  steps: [
+    { text: "Send Priya Nair the approved email", kind: "message", in_days: 0 }, { text: "Apply on the company site with the tailored resume", kind: "apply", in_days: 1 },
+    { text: "Practise explaining the access rules in your link shortener", kind: "prepare", in_days: 3 },
+  ],
+  messages: [
+    { purpose: "cold_email", contact_id: contact, subject: "Applied AI Intern: a question from a 2027 graduate", body: "I am writing about the Applied AI Intern role. I am a final-year Computer Science student and graduate in 2027.\n\nI built a link shortener API with 8 endpoints and per-user access rules in TypeScript and PostgreSQL. I have not built with LLM APIs yet, and I would like to learn that on your clinic phone agents.\n\nWould you consider a student who is strong on backend work?", follow_up: "I wanted to check whether the internship is still open. I can share the code for the link shortener if that helps.", follow_up_in_days: 5 },
+    { purpose: "linkedin_note", contact_id: contact, subject: "", body: "I built an API used by 5,000 people and would like to ask about your AI internship.", follow_up: "Is the internship still open?", follow_up_in_days: 6 },
+  ],
+});
 const runClaude: RunClaude = async (o) => {
+  if (o.schema === dossierClaim) { o.onHits?.([review]); return { usage, output: demoResearch }; }
+  if (o.schema === strategyClaim) return { usage, output: demoPlan(o.prompt.match(/"id": "([0-9a-f-]{36})"/)?.[1] ?? null) };
+  if (o.schema && o.prompt.includes("a program marked lines")) return { usage, output: { messages: [] } };
   if (o.prompt.includes("Refer to parts by id")) return { usage, output: demoResume };
   if (o.schema) {
     const ids = [...o.prompt.matchAll(/"id": "([0-9a-f-]{36})",\s+"title": "([^"]+)"/g)];
@@ -86,5 +117,7 @@ const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateStr
 await owner.from("applications").update({ stage: "shortlisted" }).eq("id", of("Applied AI Intern"));
 await owner.from("applications").update({ stage: "applied" }).eq("id", of("Backend Engineering Intern"));
 await owner.from("applications").update({ stage: "outreach", next_action: "Send the follow-up to the founder", next_action_due: day(-1) }).eq("id", of("Software Engineer I"));
+await owner.from("agent_jobs").insert(signJob({ kind: "strategy", params: { opportunity_id: first!.id } }, SIGNING_KEY));
+await processOne(worker, { signingKey: SIGNING_KEY, claudeToken: "demo" }, { runClaude, getJson: async () => ({ status: 404, body: null }), getPageText: async (url) => (url === ABOUT ? { status: 200, text: aboutPage, links: ["mailto:priya@tarang-ai.example"] } : { status: 200, text: "Applied AI Intern. Python, LLM APIs, PostgreSQL." }) });
 console.log("Demo data is ready. Local sign-in details are in .env.e2e.local");
 process.exit(0);

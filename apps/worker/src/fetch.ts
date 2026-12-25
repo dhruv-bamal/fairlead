@@ -75,7 +75,9 @@ export const getJson: GetJson = async (url) => {
 
 export const getPageText = async (url: string) => {
   const res = await safeFetch(url);
-  return { status: res.status, text: htmlToText(res.body) };
+  // Links are kept so a person's profile or address can be checked against the page that shows it.
+  const links = [...res.body.matchAll(/href\s*=\s*["'](https:\/\/[^"']{4,600}|mailto:[^"'?]{4,200})/gi)].slice(0, 2000).map((m) => m[1]!.replace(/&amp;/g, "&"));
+  return { status: res.status, text: htmlToText(res.body), links };
 };
 
 export async function pool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {

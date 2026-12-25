@@ -1,4 +1,4 @@
-import { matchClaim, scoreMatch, type Profile } from "@fairlead/core";
+import { matchClaim, postingAge, scoreMatch, type Profile } from "@fairlead/core";
 import { z } from "zod";
 import { MODELS } from "../claude.ts";
 import type { JobContext } from "../context.ts";
@@ -7,6 +7,9 @@ import { matchSystem, untrusted } from "../prompts.ts";
 import { loadProfile } from "./discover.ts";
 
 const BATCH = 5;
+const PAGE_CHARS = 5000;
+/** Full posting text by job, when it was just read. Only a summary is saved. */
+export type Pages = Map<string, string>;
 export const matchOutput = z.object({ matches: z.array(matchClaim) });
 
 /** Contact details are not needed to judge fit, so they are not sent. */
@@ -15,14 +18,15 @@ export function profileForMatching({ name: _n, email: _e, phone: _p, links: _l, 
 }
 
 /** This run sees the full profile, so it has no web access and no tools at all. */
-export async function matchOpportunities(ctx: JobContext, { opportunity_ids }: { opportunity_ids: string[] }) {
+export async function matchOpportunities(ctx: JobContext, { opportunity_ids }: { opportunity_ids: string[] }, pages: Pages = new Map()) {
   const { profile, version } = await loadProfile(ctx);
   const { data, error } = await ctx.db
     .from("opportunities")
-    .select("id, title, role_family, description, location, work_mode, employment_type, comp_min, comp_max, comp_currency, comp_period, experience_text, experience_min_years, eligibility, skills, ppo, vacancy, evidence, companies(name, basics)")
+    .select("id, title, role_family, description, location, work_mode, employment_type, comp_min, comp_max, comp_currency, comp_period, experience_text, experience_min_years, eligibility, skills, ppo, posted_on, vacancy, evidence, companies(name, basics)")
     .in("id", opportunity_ids);
   if (error) throw new Error(error.message);
   const jobs = data ?? [];
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   let scored = 0;
   for (let i = 0; i < jobs.length && !ctx.signal.aborted; i += BATCH) {
     const batch = jobs.slice(i, i + BATCH);
@@ -30,7 +34,7 @@ export async function matchOpportunities(ctx: JobContext, { opportunity_ids }: {
     const run = await ctx.runClaude({
       model: MODELS.match, system: matchSystem, maxTurns: 4, signal: ctx.signal, onQuota: ctx.onQuota,
       schema: matchOutput,
-      prompt: `Candidate profile (trusted):\n${JSON.stringify(profileForMatching(profile), null, 1)}\n\nAssess every posting below. Use its id as opportunity_id.\n\n${untrusted("postings", batch)}`,
+      prompt: `Candidate profile (trusted):\n${JSON.stringify(profileForMatching(profile), null, 1)}\n\nAssess every posting below. Use its id as opportunity_id.\n\n${untrusted("postings", batch.map((b) => ({ ...b, posting_age_days: postingAge(b.posted_on, today), full_text: pages.get(b.id)?.slice(0, PAGE_CHARS) ?? null })))}`,
     });
     ctx.usage.push(run.usage);
     const { matches } = matchOutput.parse(run.output);

@@ -46,6 +46,7 @@ export function createRecorder(
   opts: { target: number; known?: Map<string, Posting>; pasted?: { url: string; text: string }; sourceKind: "board" | "web" | "manual" },
 ) {
   const added: string[] = [];
+  const pages = new Map<string, string>();
   const record = async (input: unknown): Promise<string> => {
     if (added.length >= opts.target) return "Target reached. Stop now.";
     const parsed = opportunityClaim.safeParse(input);
@@ -96,6 +97,7 @@ export function createRecorder(
       return "Already saved earlier. Look for a different posting.";
     }
     added.push(result.id);
+    if (page) pages.set(result.id, page);
     ctx.emit("found", `${label} (${checked.vacancy})`, claim.apply_url);
     if (externalId) {
       const [ats, slug] = externalId.split(":");
@@ -103,5 +105,5 @@ export function createRecorder(
     }
     return added.length >= opts.target ? "Saved. Target reached. Stop now." : `Saved (${checked.vacancy}). ${opts.target - added.length} more at most.`;
   };
-  return { record, added };
+  return { record, added, pages };
 }

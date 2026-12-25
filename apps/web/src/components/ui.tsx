@@ -56,3 +56,8 @@ export const Page = ({ title, actions, children }: { title: string; actions?: Re
     <div className="min-h-0 flex-1 overflow-auto">{children}</div>
   </div>
 );
+
+export const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="border-t border-line px-6 py-5"><h3 className="mb-3 font-semibold">{title}</h3>{children}</section>
+);
+export const Bullets = ({ items }: { items: string[] }) => <ul className="list-disc space-y-1 pl-4 marker:text-muted">{items.map((i) => <li key={i}>{i}</li>)}</ul>;

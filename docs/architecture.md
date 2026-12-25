@@ -15,7 +15,7 @@
 4. **Extraction, Haiku.** Claude picks suitable postings from that list and submits them one at a time.
 5. **Web research, Sonnet.** If the target is not reached, Claude searches the web within fixed budgets: 14 searches and 24 page reads.
 6. For every submission, code checks the vacancy, checks each quote against the page, removes duplicates and saves the job.
-7. **Matching, Sonnet.** Claude grades five criteria. Code computes the total and applies caps for closed or ineligible jobs.
+7. **Matching, Sonnet.** Claude reads the full posting and its age, and grades five criteria. Code computes the total and applies caps for closed or ineligible jobs.
 
 Results are saved one by one, so hitting a usage limit midway keeps everything found so far.
 
@@ -26,12 +26,23 @@ Results are saved one by one, so hitting a usage limit midway keeps everything f
 3. Code builds the resume from the profile, checks each rewrite against its own source line, and restores the original where a check fails.
 4. The web app draws the PDF and Word files from the saved version when you download them. Nothing is stored twice.
 
+## An application plan, step by step
+
+1. You press **Prepare application**, which shortlists the job. The database refuses research for a job that is not shortlisted, and allows 12 plans a day.
+2. The worker reads the full posting again and stops if it has closed.
+3. **Company research, Sonnet with web access.** This run is told about the employer and the job, and nothing about you. Budget: 8 searches and 8 page reads. It is reused for 30 days.
+4. Code opens each source itself. A fact is verified when its quote and figures are on that page. Opinions and warnings need their exact words; when code cannot find them, you get the link and not the claim. A person is kept only when a public page or search result names them with the company, and an address or profile link only when it was seen exactly.
+5. **Plan and drafts, Sonnet without tools.** This run sees the posting, the research and your profile without name or contact details.
+6. Code dates the steps, adds the greeting and signature, and compares each sentence with your profile and the research. Drafts with unsupported lines get one rewrite. Anything left is marked, and you must confirm it before you can approve.
+7. You approve a draft, send it from your own account and mark it as sent. That dates the follow-up and moves an applied job along the board.
+
 ## Data rules
 
 - `resumes` rows never change. An edit or a new tailoring run adds the next version, so the copy you applied with stays available.
 
 - `opportunities` is what an employer published. `applications` is what you did about it. Each opportunity has exactly one application.
 - `application_events` is append-only. No role has permission to change or delete a row.
+- `outreach` moves from draft to approved to sent to replied, and a database trigger keeps that order. Changing an approved message makes it a draft again; a sent one cannot change.
 - `matches` belongs to a profile version, so the app can tell when a score is out of date.
 - A field is **verified** only when code found its quote on the page or the employer's hiring system reported it. Otherwise it is **inferred** or **not stated**.
 
@@ -40,4 +51,5 @@ Results are saved one by one, so hitting a usage limit midway keeps everything f
 - Research needs the Mac awake. A waiting request expires after 24 hours.
 - LinkedIn, Wellfound, Glassdoor, Indeed and Naukri pages are never opened automatically. Public search results are used, and you can paste a posting yourself.
 - Pages that need JavaScript may be reported as unverified.
+- Company research sees public pages only, so the recruiter or hiring manager is often not found.
 - Supabase Free pauses a project after a week without activity and has no automatic backups.

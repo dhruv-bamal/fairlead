@@ -1,5 +1,5 @@
 "use client";
-import { ROLE_FAMILIES, stageLabel, type RoleFamily } from "@fairlead/core";
+import { OLD_POSTING_DAYS, postingAge, ROLE_FAMILIES, stageLabel, type RoleFamily } from "@fairlead/core";
 import { Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -110,6 +110,7 @@ export function JobsView({ jobs, profileVersion }: { jobs: Job[]; profileVersion
                     {j.employment_type !== "unknown" && <span>{word(j.employment_type)}</span>}
                     {pay(j) && <span className="text-ink">{pay(j)}</span>}
                     {j.ppo === "yes" && <span>PPO</span>}
+                    {(postingAge(j.posted_on, today()) ?? 0) > OLD_POSTING_DAYS && <span className="text-warn">Posted {postingAge(j.posted_on, today())} days ago</span>}
                     {j.role_family !== "other" && <span>{ROLE_FAMILIES[j.role_family as RoleFamily]}</span>}
                   </span>
                 </span>

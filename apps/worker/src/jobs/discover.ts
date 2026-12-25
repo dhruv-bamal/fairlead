@@ -10,7 +10,7 @@ import { call } from "../db.ts";
 import { pool } from "../fetch.ts";
 import { errorText } from "../log.ts";
 import { extractSystem, researchSystem, untrusted } from "../prompts.ts";
-import { matchOpportunities } from "./match.ts";
+import { matchOpportunities, type Pages } from "./match.ts";
 import { createRecorder } from "./record.ts";
 
 const MAX_CANDIDATES = 24;
@@ -64,6 +64,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
   const brief = discoveryBrief(profile);
   const secrets = privateTokens(profile);
   const added: string[] = [];
+  const pages: Pages = new Map();
   const shared = {
     secrets, signal: ctx.signal, onQuota: ctx.onQuota,
     onActivity: (kind: "search" | "fetch", message: string, url?: string) => ctx.emit(kind, message, url),
@@ -89,6 +90,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
         ctx.usage.push(run.usage);
       } finally {
         added.push(...fromBoards.added);
+        for (const [id, text] of fromBoards.pages) pages.set(id, text);
       }
     }
 
@@ -106,6 +108,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
         ctx.usage.push(run.usage);
       } finally {
         added.push(...fromWeb.added);
+        for (const [id, text] of fromWeb.pages) pages.set(id, text);
       }
     }
   } catch (e) {
@@ -116,7 +119,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
   }
 
   if (added.length && !ctx.signal.aborted) {
-    await matchOpportunities(ctx, { opportunity_ids: added }).catch((e) => {
+    await matchOpportunities(ctx, { opportunity_ids: added }, pages).catch((e) => {
       throw e instanceof QuotaError ? e : new Error(`Found and saved ${added.length} ${added.length === 1 ? "job" : "jobs"}, but scoring failed: ${errorText(e)}`);
     });
   }

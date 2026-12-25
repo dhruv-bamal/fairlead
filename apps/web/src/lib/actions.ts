@@ -1,10 +1,11 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { jobRequest, profileSchema, resumeContent, resumeFromProfile, ROLE_FAMILIES, STAGE_IDS, type JobRequest, type RoleFamily } from "@fairlead/core";
+import { CONTACT_KINDS, jobRequest, profileSchema, PURPOSES, resumeContent, resumeFromProfile, ROLE_FAMILIES, STAGE_IDS, type ContactKind, type JobRequest, type RoleFamily } from "@fairlead/core";
 import { signJob } from "@fairlead/core/signing";
 import { z } from "zod";
 import { requireOwner, serverDb } from "./auth";
+import { loadPlan, type JobPlan } from "./data";
 
 export type Result = { ok: true; id?: string } | { ok: false; message: string };
 const fail = (message: string): Result => ({ ok: false, message });
@@ -40,6 +41,7 @@ export async function requestJob(request: JobRequest): Promise<Result> {
   const { error } = await db.from("agent_jobs").insert(job);
   if (error?.code === "23505") return fail("A search is already running.");
   if (error?.message.includes("daily_search_limit")) return fail("Three searches already ran today. The limit protects your Claude usage.");
+  if (error?.message.includes("daily_plan_limit")) return fail("Twelve plans already ran today. The limit protects your Claude usage.");
   if (error) return fail("The request could not be saved. Try again.");
   revalidatePath("/", "layout");
   return { ok: true, id: job.id };
@@ -151,4 +153,90 @@ export async function registerUpload(input: z.input<typeof upload>): Promise<Res
   }
   revalidatePath("/", "layout");
   return { ok: true, id: row.id };
+}
+
+/** Research and plans are only for jobs you chose, so asking for one shortlists the job. */
+export async function preparePlan(applicationId: string, opportunityId: string, kind: "strategy" | "dossier"): Promise<Result> {
+  const db = await requireOwner();
+  const { error } = await db.from("applications").update({ stage: "shortlisted" }).eq("id", z.uuid().parse(applicationId)).eq("stage", "discovered");
+  if (error) return fail("The job could not be shortlisted. Try again.");
+  return requestJob({ kind, params: { opportunity_id: opportunityId } });
+}
+
+const MESSAGE_ERRORS: Record<string, string> = {
+  blank_left: "Fill in the part in [brackets] first.",
+  wrong_order: "Approve the message before you mark it as sent.",
+  already_sent: "A sent message cannot be changed.",
+  first_message_not_sent: "Send the first message before its follow-up.",
+};
+const messageChange = z.object({
+  subject: z.string().trim().max(200), body: z.string().trim().min(1, "The message is empty.").max(5000), contact_id: z.uuid().nullable(),
+  status: z.enum(["draft", "approved", "sent", "replied", "no_reply", "dismissed"]), due_on: z.iso.date().nullable(),
+}).partial();
+/** Records what you decided or did. Nothing is ever sent from here. */
+export async function updateMessage(id: string, change: z.input<typeof messageChange>): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = messageChange.safeParse(change);
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { data, error } = await db.from("outreach").update(parsed.data).eq("id", z.uuid().parse(id)).select("id");
+  if (error || !data?.length) return fail(MESSAGE_ERRORS[error?.message ?? ""] ?? "The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+const newMessage = z.object({ application_id: z.uuid(), contact_id: z.uuid().nullable(), purpose: z.enum(["cold_email", "linkedin_note", "linkedin_message", "referral_request"]), subject: z.string().trim().max(200), body: z.string().trim().min(1, "Write the message first.").max(5000) });
+export async function addMessage(input: z.input<typeof newMessage>): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = newMessage.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { error } = await db.from("outreach").insert({ ...parsed.data, channel: PURPOSES[parsed.data.purpose].channel });
+  if (error) return fail("The message was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+const blank = (v: unknown) => (typeof v === "string" && !v.trim() ? null : v);
+const contact = z.object({
+  company_id: z.uuid(), name: z.string().trim().min(2, "Give the person's name.").max(120), title: z.string().trim().max(160), kind: z.enum(Object.keys(CONTACT_KINDS) as [ContactKind, ...ContactKind[]]),
+  profile_url: z.preprocess(blank, z.url({ protocol: /^https$/, error: "The profile link must start with https://" }).max(1000).nullable()),
+  email: z.preprocess(blank, z.email("That email address is not valid.").max(200).nullable()),
+});
+export async function addContact(input: z.input<typeof contact>): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = contact.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { error } = await db.from("contacts").insert(parsed.data);
+  if (error) return fail(error.code === "23505" ? "That person is already saved for this company." : "The person was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+export async function removeContact(id: string): Promise<Result> {
+  const db = await requireOwner();
+  const { error } = await db.from("contacts").update({ archived_at: new Date().toISOString() }).eq("id", z.uuid().parse(id));
+  if (error) return fail("The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function addTask(applicationId: string, text: string, due: string | null): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = z.object({ text: z.string().trim().min(1, "Write the step first.").max(300), due_on: z.iso.date().nullable() }).safeParse({ text, due_on: due });
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { error } = await db.from("application_tasks").insert({ ...parsed.data, application_id: z.uuid().parse(applicationId) });
+  if (error) return fail("The step was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+export async function updateTask(id: string, change: "done" | "reopen" | "dismiss"): Promise<Result> {
+  const db = await requireOwner();
+  const now = new Date().toISOString();
+  const { error } = await db.from("application_tasks").update(change === "dismiss" ? { dismissed_at: now } : { done_at: change === "done" ? now : null }).eq("id", z.uuid().parse(id));
+  if (error) return fail("The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** Everything the job panel shows about applying. Loaded when the panel opens. */
+export async function getPlan(opportunityId: string, applicationId: string): Promise<JobPlan> {
+  return loadPlan(z.uuid().parse(opportunityId), z.uuid().parse(applicationId));
 }
