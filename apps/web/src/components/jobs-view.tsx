@@ -27,7 +27,7 @@ const FILTERS = {
   place: ["Location", [["ncr", "Delhi NCR"], ["bengaluru", "Bengaluru"], ["remote", "Remote"], ["other", "Elsewhere"]], (j: Job, v: string) => place(j) === v],
   pay: ["Pay", [["25", "₹25k+/mo"], ["50", "₹50k+/mo"], ["67", "₹8 LPA+"], ["125", "₹15 LPA+"], ["none", "Not stated"]], (j: Job, v: string) => { const m = monthlyInr(j); return v === "none" ? m == null : m != null && m >= Number(v) * 1000 - 400; }],
   exp: ["Experience", [["0", "No experience"], ["1", "Up to 1 year"], ["none", "Not stated"]], (j: Job, v: string) => (v === "none" ? j.experience_min_years == null : j.experience_min_years != null && j.experience_min_years <= Number(v))],
-  ppo: ["PPO", [["yes", "Offered"], ["unknown", "Not stated"]], (j: Job, v: string) => j.ppo === v],
+  ppo: ["PPO", [["yes", "Possible"], ["unknown", "Not stated"]], (j: Job, v: string) => j.ppo === v],
   posted: ["Posted", [["7", "Last 7 days"], ["30", "Last 30 days"], ["none", "Not stated"]], (j: Job, v: string) => (v === "none" ? !j.posted_on : !!j.posted_on && j.posted_on >= daysAgo(Number(v)))],
 } as const satisfies Record<string, readonly [string, readonly (readonly [string, string])[], (j: Job, v: string) => boolean]>;
 type FilterId = keyof typeof FILTERS;

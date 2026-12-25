@@ -17,7 +17,7 @@ if (!readSecret("claude-token") || process.argv.includes("--new-token")) {
   const claude = join(sdk, "../..", `claude-agent-sdk-${process.platform}-${process.arch}`, "claude");
   console.log("Claude will open your browser. Sign in with your Pro account, then copy the token it prints.\n");
   spawnSync(claude, ["setup-token"], { stdio: "inherit" });
-  const token = await ask("\nPaste the token (hidden)", { hidden: true });
+  const token = await ask("\nPaste the token, then press Return (nothing appears as you paste)", { hidden: true });
   if (!token.startsWith("sk-ant-oat")) throw new Error("That is not a subscription token. It should start with sk-ant-oat.");
   saveSecret("claude-token", token);
 }

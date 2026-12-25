@@ -1,5 +1,5 @@
 import {
-  checkAtsVacancy, companyKey, dedupeKey, gradeEvidence, looksClosed, opportunityClaim, parseAtsUrl,
+  checkAtsVacancy, companyKey, dedupeKey, findPpo, gradeEvidence, looksClosed, opportunityClaim, parseAtsUrl,
   type EvidenceField, type Posting,
 } from "@fairlead/core";
 import { canonicalUrl, checkFetchUrl } from "@fairlead/core/urls";
@@ -70,7 +70,10 @@ export function createRecorder(
       if (posting.location) authoritative.push("location");
       if (posting.postedOn) authoritative.push("posted_on");
     }
-    const evidence = gradeEvidence(claim, opts.pasted?.text ?? checked.page ?? known?.description ?? null, authoritative);
+    const page = opts.pasted?.text ?? checked.page ?? known?.description ?? null;
+    const ppo = claim.ppo === "unknown" && page ? findPpo(page) : null;
+    if (ppo) claim = { ...claim, ppo: "yes", quotes: { ...claim.quotes, ppo } };
+    const evidence = gradeEvidence(claim, page, authoritative);
     const externalId = posting?.externalId ?? null;
     const { quotes: _quotes, company_summary, company_stage, ...fields } = claim;
     const result = await call<{ id: string; outcome: "new" | "duplicate" }>(ctx.db, "record_opportunity", {

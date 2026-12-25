@@ -81,7 +81,8 @@ export const makeRunClaude =
             }),
           },
         }),
-        ...(o.schema && { outputFormat: { type: "json_schema" as const, schema: z.toJSONSchema(o.schema, { io: "input" }) as Record<string, unknown> } }),
+        // Claude's program only understands draft 7. Zod writes a newer draft unless told otherwise.
+        ...(o.schema && { outputFormat: { type: "json_schema" as const, schema: z.toJSONSchema(o.schema, { io: "input", target: "draft-7" }) as Record<string, unknown> } }),
         hooks: {
           PreToolUse: [
             {

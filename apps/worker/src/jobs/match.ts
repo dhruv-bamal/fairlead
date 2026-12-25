@@ -7,6 +7,7 @@ import { matchSystem, untrusted } from "../prompts.ts";
 import { loadProfile } from "./discover.ts";
 
 const BATCH = 5;
+export const matchOutput = z.object({ matches: z.array(matchClaim) });
 
 /** Contact details are not needed to judge fit, so they are not sent. */
 export function profileForMatching({ name: _n, email: _e, phone: _p, links: _l, ...rest }: Profile) {
@@ -28,11 +29,11 @@ export async function matchOpportunities(ctx: JobContext, { opportunity_ids }: {
     ctx.emit("stage", `Scoring ${batch.length} ${batch.length === 1 ? "job" : "jobs"} against your profile`);
     const run = await ctx.runClaude({
       model: MODELS.match, system: matchSystem, maxTurns: 4, signal: ctx.signal, onQuota: ctx.onQuota,
-      schema: z.object({ matches: z.array(matchClaim) }),
+      schema: matchOutput,
       prompt: `Candidate profile (trusted):\n${JSON.stringify(profileForMatching(profile), null, 1)}\n\nAssess every posting below. Use its id as opportunity_id.\n\n${untrusted("postings", batch)}`,
     });
     ctx.usage.push(run.usage);
-    const { matches } = z.object({ matches: z.array(matchClaim) }).parse(run.output);
+    const { matches } = matchOutput.parse(run.output);
     for (const m of matches) {
       const job = batch.find((b) => b.id === m.opportunity_id);
       if (!job) continue;

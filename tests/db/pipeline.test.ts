@@ -149,3 +149,20 @@ it("marks a saved job closed when the employer removes it", async () => {
   await processOne(worker, config, { ...net, getJson: async () => ({ status: 200, body: { jobs: [{ id: "other", title: "X", jobUrl: "https://jobs.ashbyhq.com/acme/other" }] } }) });
   expect((await owner.from("opportunities").select("vacancy").single()).data?.vacancy).toBe("closed");
 });
+
+it("keeps the jobs and says so when scoring fails, then scores them on request and fills in a missed PPO", async () => {
+  const works = fakeClaude([]);
+  const id = await enqueue({ kind: "discover", params: { target: 5 } });
+  await processOne(worker, config, { ...net, runClaude: async (o) => { if (o.schema) throw new Error("bad option"); return works(o); } });
+  expect(await job(id)).toMatchObject({ status: "failed", error: "Found and saved 1 job, but scoring failed: bad option" });
+  const o = (await owner.from("opportunities").select("id, ppo").single()).data!;
+  expect(o.ppo).toBe("unknown");
+
+  const posting = { ...board.jobs[0]!, descriptionPlain: "Six months. Potential Pre-Placement Offer (PPO) based on performance." };
+  const again = await enqueue({ kind: "match", params: { opportunity_ids: [o.id] } });
+  await processOne(worker, config, { ...net, getJson: async () => ({ status: 200, body: { jobs: [posting] } }), runClaude: works });
+  expect(await job(again)).toMatchObject({ status: "succeeded", summary: { scored: 1 } });
+  const after = (await owner.from("opportunities").select("ppo, evidence, vacancy, matches(score)").single()).data!;
+  expect(after).toMatchObject({ ppo: "yes", vacancy: "open", evidence: { ppo: { status: "verified", source_url: "https://jobs.ashbyhq.com/acme/live-1" } } });
+  expect(after.matches).toHaveLength(1);
+});

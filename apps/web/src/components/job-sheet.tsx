@@ -51,7 +51,7 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
     ["Location", [job.location, job.work_mode !== "unknown" && word(job.work_mode)].filter(Boolean).join(" · ") || null, "location"],
     ["Experience", job.experience_text ?? (job.experience_min_years != null ? `${job.experience_min_years}+ years` : null), "experience"],
     ["Eligibility", job.eligibility, "eligibility"],
-    ["PPO", job.ppo === "unknown" ? null : word(job.ppo), "ppo"],
+    ["PPO", job.ppo === "unknown" ? null : job.ppo === "yes" ? "Possible" : "No", "ppo"],
     ["Posted", job.posted_on && dayLabel(job.posted_on), "posted_on"],
     ["Deadline", job.deadline_on && dayLabel(job.deadline_on), "deadline_on"],
   ];

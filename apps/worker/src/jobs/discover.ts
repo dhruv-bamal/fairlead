@@ -4,7 +4,7 @@ import {
 } from "@fairlead/core";
 import { privateTokens } from "@fairlead/core";
 import { canonicalUrl } from "@fairlead/core/urls";
-import { MODELS } from "../claude.ts";
+import { MODELS, QuotaError } from "../claude.ts";
 import type { JobContext } from "../context.ts";
 import { call } from "../db.ts";
 import { pool } from "../fetch.ts";
@@ -80,7 +80,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
         known: new Map(candidates.map((p) => [canonicalUrl(p.url), p])),
         sourceKind: "board",
       });
-      const list = candidates.map((p) => ({ apply_url: p.url, title: p.title, location: p.location, posted_on: p.postedOn, text: p.description.slice(0, 3500) }));
+      const list = candidates.map((p) => ({ apply_url: p.url, title: p.title, location: p.location, posted_on: p.postedOn, text: p.description.slice(0, 6000) }));
       try {
         const run = await ctx.runClaude({
           ...shared, model: MODELS.extract, system: extractSystem, maxTurns: 14, onRecord: fromBoards.record,
@@ -115,7 +115,11 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
     ctx.emit("error", errorText(e));
   }
 
-  if (added.length && !ctx.signal.aborted) await matchOpportunities(ctx, { opportunity_ids: added });
+  if (added.length && !ctx.signal.aborted) {
+    await matchOpportunities(ctx, { opportunity_ids: added }).catch((e) => {
+      throw e instanceof QuotaError ? e : new Error(`Found and saved ${added.length} ${added.length === 1 ? "job" : "jobs"}, but scoring failed: ${errorText(e)}`);
+    });
+  }
   if (problem) throw problem;
   return { found: added.length, target };
 }

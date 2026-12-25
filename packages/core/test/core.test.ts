@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkAtsVacancy, dedupeKey, discoveryBrief, gradeEvidence, htmlToText, looksClosed, matchClaim, minYears, opportunityClaim,
+  checkAtsVacancy, dedupeKey, discoveryBrief, findPpo, gradeEvidence, htmlToText, looksClosed, matchClaim, minYears, opportunityClaim,
   parseAtsUrl, parseBoard, profileSchema, scoreMatch, screenPosting,
 } from "../src/index.ts";
 import { signJob, verifyJob } from "../src/signing.ts";
@@ -71,6 +71,18 @@ describe("evidence", () => {
     expect(e.deadline_on?.status).toBe("unavailable");
   });
   it("verifies nothing without a page", () => expect(gradeEvidence(claim, null).compensation?.status).toBe("estimated"));
+  it.each([
+    "Rewards: Competitive stipend, and a potential Pre-Placement Offer (PPO) based on your performance",
+    "Great perks.\nHigh performers get a PPO after the internship.",
+  ])("finds a pre-placement offer in %s", (text) => {
+    const quote = findPpo(text);
+    expect(quote).toBeTruthy();
+    expect(text).toContain(quote);
+  });
+  it.each([
+    "Experience with PPO, DPO and GRPO for training.", "We offer full-time staff PPO medical and dental plans.",
+    "This internship does not include a pre-placement offer.", "Implement PPO agents from scratch.", "Six month internship.",
+  ])("does not mistake %s", (text) => expect(findPpo(text)).toBeNull());
   it("recognises closed postings", () => {
     expect(looksClosed("This job is no longer accepting applications")).toBe(true);
     expect(looksClosed("We are hiring! Applications are open.")).toBe(false);

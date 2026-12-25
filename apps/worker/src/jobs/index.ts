@@ -1,5 +1,5 @@
 import type { JobRequest } from "@fairlead/core";
-import { discoveryBrief } from "@fairlead/core";
+import { discoveryBrief, findPpo } from "@fairlead/core";
 import { MODELS } from "../claude.ts";
 import type { JobContext } from "../context.ts";
 import { call } from "../db.ts";
@@ -17,7 +17,7 @@ async function verify(ctx: JobContext, { opportunity_ids }: { opportunity_ids: s
     if (ctx.signal.aborted) return;
     const r = await checkVacancy(ctx, o.apply_url, o.title, o.external_id);
     counts[r.vacancy]++;
-    await call(ctx.db, "record_verification", { p_job: ctx.jobId, p_opportunity: o.id, p_vacancy: r.vacancy, p_note: r.note });
+    await call(ctx.db, "record_verification", { p_job: ctx.jobId, p_opportunity: o.id, p_vacancy: r.vacancy, p_note: r.note, p_ppo_quote: r.page && findPpo(r.page) });
     ctx.emit("verify", `${o.title}: ${r.vacancy}`, o.apply_url);
   });
   return counts;
@@ -37,11 +37,14 @@ async function importPosting(ctx: JobContext, params: { url: string; text: strin
   return { found: added.length };
 }
 
-export function runJob(ctx: JobContext, request: JobRequest): Promise<Record<string, unknown>> {
+export async function runJob(ctx: JobContext, request: JobRequest): Promise<Record<string, unknown>> {
   switch (request.kind) {
     case "discover": return discover(ctx, request.params);
     case "import": return importPosting(ctx, request.params);
-    case "match": return matchOpportunities(ctx, request.params);
+    case "match":
+      // A closed job must not get a high score, so check first. This part uses no Claude quota.
+      await verify(ctx, request.params);
+      return matchOpportunities(ctx, request.params);
     case "verify": return verify(ctx, request.params);
   }
 }
