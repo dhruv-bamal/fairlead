@@ -1,0 +1,21 @@
+node_modules/
+.next/
+out/
+dist/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+# secrets and personal data: never commit
+.env*
+!.env.example
+private/
+*.local.json
+backups/
+*.pdf
+*.docx
+supabase/.temp/
+supabase/.branches/
+.vercel/
