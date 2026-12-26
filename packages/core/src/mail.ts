@@ -14,7 +14,7 @@ export type Mail = MailHeader & { text: string };
 export type MailJob = { id: string; title: string; company: string; website: string | null; stage: Stage; people: string[]; wrote_to: string[] };
 
 /** Services that send hiring emails for many companies. */
-const HIRING_SENDERS = ["greenhouse.io", "greenhouse-mail.io", "lever.co", "ashbyhq.com", "smartrecruiters.com", "workable.com", "workablemail.com", "myworkday.com", "myworkdayjobs.com", "icims.com", "keka.com", "darwinbox.in", "darwinbox.com", "zohorecruit.com", "zohorecruitmail.com", "zohorecruit.in", "freshteam.com", "recruitee.com", "teamtailor-mail.com", "teamtailor.com", "breezy.hr", "bamboohr.com", "rippling.com", "gem.com", "hackerrank.com", "hackerrankforwork.com", "hackerearth.com", "codesignal.com", "mettl.com", "hirevue.com", "testgorilla.com", "instahyre.com", "cutshort.io", "wellfound.com"];
+const HIRING_SENDERS = ["greenhouse.io", "greenhouse-mail.io", "lever.co", "ashbyhq.com", "smartrecruiters.com", "workable.com", "workablemail.com", "myworkday.com", "myworkdayjobs.com", "icims.com", "keka.com", "kekamail.com", "darwinbox.in", "darwinbox.com", "zohorecruit.com", "zohorecruitmail.com", "zohorecruit.in", "freshteam.com", "recruitee.com", "teamtailor-mail.com", "teamtailor.com", "breezy.hr", "bamboohr.com", "rippling.com", "gem.com", "hackerrank.com", "hackerrankforwork.com", "hackerearth.com", "codesignal.com", "mettl.com", "hirevue.com", "testgorilla.com", "instahyre.com", "cutshort.io", "wellfound.com"];
 /** A company page on one of these does not make every email from it a company email. */
 const SHARED = ["linkedin.com", "github.com", "github.io", "notion.site", "google.com", "gmail.com", "ycombinator.com", "wellfound.com", "medium.com", "naukri.com", "internshala.com"];
 

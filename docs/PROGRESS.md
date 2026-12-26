@@ -1,6 +1,6 @@
 # Progress
 
-Updated 2026-12-25. Start here when resuming work.
+Updated 2026-12-26. Start here when resuming work.
 
 ## Done
 Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, Gmail sync with a review queue, reply drafts, daily check and reminders, CSV and JSON export, tests, CI, docs.
@@ -13,13 +13,19 @@ Core rules, database and access rules, Mac worker, search, matching, paste a job
 ## Not verified yet
 - How the Word file looks in Microsoft Word. Its text, headings, bullets and links are tested, but Word is not installed on this Mac.
 - A full search including scoring in one run. Each half has worked with the real Claude, but not yet together.
-- Gmail with a real mailbox: whether Google accepts the new drafts-only permission, and whether an added reminder shows a notification on the phone.
+- Gmail: saving a draft in a real mailbox, an email that changes a job by itself there, and whether an added reminder shows a notification on the phone.
 - Whether worker activity alone keeps the free Supabase project from pausing.
 
 ## Hosted setup, 2026-12-25
 - Supabase project in Mumbai with all migrations applied and public sign-up closed (a real attempt was refused).
 - Vercel production deployment from the command line, functions in Mumbai. GitHub pushes do not deploy yet.
 - Checked from outside: every page leads to sign-in, tables and functions refuse strangers, no secret appears in browser files.
+
+## First real email sync, 2026-12-26
+- Google accepted the drafts-only permission.
+- 42 seconds for 30 days of email. All but one of the emails it opened were about hiring. A wider check of the emails it left unopened, by subject and preview, found none that spoke to an applicant.
+- No job changed by itself. Almost every email was about an application that is not saved in Fairlead, and the review queue can only link an email to a saved job.
+- Keka sends from `kekamail.com`, which was missing from the list of hiring services. Added.
 
 ## Open decisions
 - License for the public repository. Until one is added, all rights are reserved.

@@ -41,6 +41,10 @@ describe("who sent it", () => {
 });
 
 describe("what an email may change", () => {
+  it("knows the address Keka sends from", () => {
+    const keka = { from_email: "no-reply@kekamail.com", from_name: "Beacon AI Hiring team", text: "Thank you for applying. This email is to confirm that we have received your application for Backend Intern." };
+    expect(grade({ quote: "This email is to confirm that we have received your application" }, keka)).toMatchObject({ clear: true, proposed_stage: "applied", reasons: [] });
+  });
   it("accepts a clear confirmation, rejection and test from the hiring system", () => {
     expect(grade({})).toMatchObject({ clear: true, proposed_stage: "applied", application_id: "a1", reasons: [] });
     const no = "Unfortunately, we will not be moving forward with your application.";
