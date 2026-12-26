@@ -11,6 +11,7 @@ export async function readPosting(ctx: JobContext, id: string, ifClosed: string)
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!o) throw new Error("That job is no longer saved.");
+  if (!o.apply_url) throw new Error("This job was added from an email. Open it and paste its posting first.");
   ctx.emit("stage", "Reading the full posting", o.apply_url);
   const checked = await checkVacancy(ctx, o.apply_url, o.title, o.external_id);
   await call(ctx.db, "record_verification", { p_job: ctx.jobId, p_opportunity: o.id, p_vacancy: checked.vacancy, p_note: checked.note });

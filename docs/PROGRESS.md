@@ -14,6 +14,7 @@ Core rules, database and access rules, Mac worker, search, matching, paste a job
 - How the Word file looks in Microsoft Word. Its text, headings, bullets and links are tested, but Word is not installed on this Mac.
 - A full search including scoring in one run. Each half has worked with the real Claude, but not yet together.
 - Gmail: saving a draft in a real mailbox, an email that changes a job by itself there, and whether an added reminder shows a notification on the phone.
+- Adding a job from a real email, and completing it by pasting its posting with the real Claude. Both are tested with made-up data.
 - Whether worker activity alone keeps the free Supabase project from pausing.
 
 ## Hosted setup, 2026-12-25
@@ -24,7 +25,7 @@ Core rules, database and access rules, Mac worker, search, matching, paste a job
 ## First real email sync, 2026-12-26
 - Google accepted the drafts-only permission.
 - 42 seconds for 30 days of email. All but one of the emails it opened were about hiring. A wider check of the emails it left unopened, by subject and preview, found none that spoke to an applicant.
-- No job changed by itself. Almost every email was about an application that is not saved in Fairlead, and the review queue can only link an email to a saved job.
+- No job changed by itself. Almost every email was about an application made elsewhere, which the review queue could not record. It can now add the job from the email, with the day the confirmation arrived as the day of applying.
 - Keka sends from `kekamail.com`, which was missing from the list of hiring services. Added.
 
 ## Open decisions

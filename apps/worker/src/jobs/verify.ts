@@ -7,7 +7,7 @@ import { checkVacancy } from "./record.ts";
 
 /** Re-checks whether saved jobs are still open. Uses no Claude quota. */
 export async function verify(ctx: JobContext, { opportunity_ids }: { opportunity_ids: string[] }) {
-  const { data } = await ctx.db.from("opportunities").select("id, title, apply_url, external_id").in("id", opportunity_ids);
+  const { data } = await ctx.db.from("opportunities").select("id, title, apply_url, external_id").in("id", opportunity_ids).not("apply_url", "is", null);
   const counts = { open: 0, closed: 0, unverified: 0 };
   const pages: Pages = new Map();
   await pool(data ?? [], 4, async (o) => {

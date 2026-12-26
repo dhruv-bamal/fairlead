@@ -41,7 +41,8 @@ export type Job = {
   eligibility: string | null;
   skills: string[];
   ppo: "yes" | "no" | "unknown";
-  apply_url: string;
+  /** Missing when the job was added from an email and its posting is not pasted yet. */
+  apply_url: string | null;
   evidence: Evidence;
   vacancy: "open" | "closed" | "unverified";
   verified_at: string | null;
@@ -234,13 +235,13 @@ export async function getMailState(): Promise<{ state: MailState; review: number
 
 export type InboxEmail = {
   id: string; thread_id: string | null; received_at: string; kind: MailKind; from_name: string; from_email: string; subject: string; summary: string; quote: string | null; application_id: string | null;
-  proposed_stage: Stage | null; event_on: string | null; event_words: string | null; reasons: string[]; status: "review" | "done" | "dismissed"; decided_by: "worker" | "owner" | null; from_stage: Stage | null; to_stage: Stage | null;
+  proposed_stage: Stage | null; event_on: string | null; event_words: string | null; reasons: string[]; status: "review" | "done" | "dismissed"; added_job: boolean; decided_by: "worker" | "owner" | null; from_stage: Stage | null; to_stage: Stage | null;
   reply: Run & { drafted: boolean };
 };
 export async function getInbox() {
   const db = await requireOwner();
   const [{ data, error }, { data: applications }, { data: runs }, replies] = await Promise.all([
-    db.from("emails").select("id, thread_id, received_at, kind, from_name, from_email, subject, summary, quote, application_id, proposed_stage, event_on, event_words, reasons, status, decided_by, from_stage, to_stage, outreach(status)")
+    db.from("emails").select("id, thread_id, received_at, kind, from_name, from_email, subject, summary, quote, application_id, proposed_stage, event_on, event_words, reasons, status, added_job, decided_by, from_stage, to_stage, outreach(status)")
       .neq("status", "ignored").order("received_at", { ascending: false }).limit(300),
     db.from("applications").select("id, opportunity:opportunities!inner(id, title, company:companies!inner(name))").limit(1000),
     db.from("agent_jobs").select("status, error").in("kind", ["mail", "daily"]).order("requested_at", { ascending: false }).limit(3),

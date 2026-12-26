@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { CONTACT_KINDS, jobRequest, profileSchema, PURPOSES, resumeContent, resumeFromProfile, ROLE_FAMILIES, STAGE_IDS, type ContactKind, type JobRequest, type RoleFamily, type Stage } from "@fairlead/core";
+import { companyKey, CONTACT_KINDS, dedupeKey, jobRequest, profileSchema, PURPOSES, resumeContent, resumeFromProfile, ROLE_FAMILIES, roleFamily, STAGE_IDS, type ContactKind, type JobRequest, type RoleFamily, type Stage } from "@fairlead/core";
 import { signJob } from "@fairlead/core/signing";
 import { z } from "zod";
 import { requireOwner, serverDb } from "./auth";
@@ -246,6 +246,22 @@ export async function decideEmail(id: string, action: "confirm" | "dismiss" | "u
   if (action === "confirm" && !application) return fail("Choose the job first.");
   const { error } = await db.rpc("decide_email", parsed.data);
   if (error) return fail(error.message === "wrong_order" ? "This email was already handled. Reload the page." : "The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+const emailJob = z.object({ company: z.string().trim().min(2, "Enter the company.").max(120), title: z.string().trim().min(2, "Enter the role.").max(200) });
+/** For an application you made somewhere else. Saves the job and records the email on it. */
+export async function addEmailJob(id: string, job: z.input<typeof emailJob>, stage: Stage | null): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = emailJob.safeParse(job);
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { company, title } = parsed.data;
+  const { error } = await db.rpc("add_email_job", {
+    p_email: z.uuid().parse(id), p_stage: z.enum(STAGE_IDS).nullable().parse(stage),
+    p: { company, title, company_key: companyKey(company), dedupe_key: dedupeKey(company, title, null), role_family: roleFamily(title) ?? "other" },
+  });
+  if (error) return fail(error.message === "wrong_order" ? "This email was already handled. Reload the page." : error.message === "invalid_job" ? "Enter the company and the role in English letters." : "The job was not added. Try again.");
   revalidatePath("/", "layout");
   return { ok: true };
 }

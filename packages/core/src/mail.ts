@@ -134,6 +134,34 @@ function datedBy(date: string, said: string, received: string): boolean {
   return numbered || (!!weekday && !/\d{1,2}(?:st|nd|rd|th)|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.test(w) && date <= shift(received, 7));
 }
 
+/** Sites that send the confirmation for a company, so their own name is not the company. */
+const RELAYS = /^(?:wellfound|linkedin|indeed|naukri|internshala|instahyre|cutshort|glassdoor|unstop|hirist|foundit|keka|greenhouse|lever|ashby|workday)\b/i;
+const ROLE = "(?:role|position|opening|vacancy|job)";
+const NAME = "([A-Z0-9][\\w&.'’-]*(?: (?:(?:of|and|the) )?[A-Z0-9&][\\w&.'’-]*){0,5})";
+const COMPANY = [
+  /\bapplication (?:to|with) (.{2,80}?)(?= (?:was|has|is|successfully|submitted|received|for)\b|[,;:!?|]| [-–] |$)/i,
+  new RegExp(`\\b${ROLE} (?:at|with) ${NAME}`),
+  new RegExp(`\\b(?:at|applying to|with) ${NAME}(?=\\.(?:\\s|$)|[,;:!?)]| [-–] |$)`),
+];
+const TITLE = [
+  /\b(?:role|position|post) of (?:an? )?([^,;.!?\n]{2,90}?)(?= (?:at|with)\b|[,;.!?]|$)/i,
+  new RegExp(`\\b(?:for|in|to|as) (?:the |an? |our )?((?:(?!\\b(?:for|in|to|as) (?:the|an?|our)\\b)[^;!?\\n]){2,90}?) ${ROLE}\\b`, "i"),
+  /\bapplication for (?:the )?(.{2,90}?)(?= (?:at|with|has|was|is|received|submitted)\b|[,;!?]|$)/i,
+  /\byour (.{2,60}?) application\b/i,
+];
+/** Words that show a match ran into the rest of the sentence. */
+const NOT_TITLE = /^(?:the|an?|this|that|our|your|next|open|current|new|other|suitable|interview)$|\b(?:your|you|we|applying|applied|application|stage)\b/i;
+const tidy = (s = "") => s.replace(/^[\s"“'‘:–-]+|[\s"”'’:,.!–-]+$/g, "").replace(/\s+/g, " ");
+
+/** Reads the company and role out of an email, as a starting point for you to check. Empty when they are not plainly there. */
+export function jobInEmail(e: { subject: string; from_name: string; quote: string | null; summary: string }): { company: string; title: string } {
+  const first = (patterns: RegExp[], ok: (s: string) => boolean) => patterns.flatMap((p) => [e.quote ?? "", e.subject, e.summary].map((t) => tidy(t.match(p)?.[1]))).find((s) => s.length > 1 && ok(s)) ?? "";
+  const sender = tidy(e.from_name.replace(/\b(?:pvt|private|ltd|limited|inc|llp)\b\.?/gi, "").replace(/\b(?:hiring|recruit(?:ing|ment)|talent|acquisition|careers?|hr|people|jobs?|team|no-?reply)\b/gi, ""));
+  const company = first(COMPANY, (s) => !RELAYS.test(s)) || (RELAYS.test(sender) ? "" : sender);
+  const title = first(TITLE, (s) => !NOT_TITLE.test(s) && normalText(s) !== normalText(company));
+  return { company, title: title.replace(/^interview\s*[-–:]\s*/i, "") };
+}
+
 export type MailRow = {
   gmail_id: string; thread_id: string; received_at: string; kind: MailKind | "other"; clear: boolean;
   from_name?: string; from_email?: string; subject?: string; summary?: string; quote?: string | null;

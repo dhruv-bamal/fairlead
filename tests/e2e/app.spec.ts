@@ -262,6 +262,15 @@ test.describe("signed in", () => {
     await expect(unknown.getByRole("combobox").first()).toHaveValue("");
     await unknown.getByRole("button", { name: "Dismiss" }).click();
     await expect(unknown.getByText("Dismissed")).toBeVisible();
+    await unknown.getByRole("button", { name: "Review again" }).click();
+    await unknown.getByRole("button", { name: "Add as a new job" }).click();
+    await expect(unknown.getByLabel("Company")).toHaveValue("Vayu Energy");
+    await expect(unknown.getByLabel("Stage")).toHaveValue("applied");
+    await unknown.getByLabel("Role").fill("Backend Intern");
+    await page.screenshot({ path: "test-results/add-job.png" });
+    await unknown.getByRole("button", { name: "Add job" }).click();
+    await expect(unknown.getByText("Added as a new job by you")).toBeVisible();
+    await expect(unknown.getByText("Discovered → Applied")).toBeVisible();
 
     await call.getByRole("button", { name: "Confirm" }).click();
     await expect(call.getByText("Applied → Technical interview")).toBeVisible();
@@ -292,6 +301,32 @@ test.describe("signed in", () => {
     await page.getByLabel(/^Check once a day/).check();
     await expect(page.getByLabel(/^Put a reminder in my inbox/)).toBeEnabled();
     await page.screenshot({ path: "test-results/settings.png" });
+  });
+
+  test("completes a job added from an email with its posting", async ({ page }) => {
+    await page.goto("/inbox");
+    await page.getByRole("link", { name: "Backend Intern, Vayu Energy" }).click();
+    const panel = page.getByRole("dialog", { name: "Backend Intern" });
+    await expect(panel.getByText("The score needs the posting.")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Tailor for this job" })).toBeDisabled();
+    await expect(panel.getByRole("link", { name: "Open application" })).toHaveCount(0);
+    await page.screenshot({ path: "test-results/email-job.png" });
+    await panel.getByRole("button", { name: "Paste the posting" }).click();
+    const paste = page.getByRole("dialog", { name: "Paste the posting for Backend Intern" });
+    await paste.getByLabel("Link").fill("https://vayu-energy.example/jobs/7");
+    await paste.getByLabel("Posting text").fill("Backend Engineering Intern at Vayu Energy in Pune. You will build APIs in TypeScript and PostgreSQL for the metering team.");
+    await paste.getByRole("button", { name: "Add posting" }).click();
+    await expect(paste).toBeHidden();
+    const runClaude: RunClaude = async (o) => {
+      await o.onRecord?.({ company: "Vayu Energy", title: "Backend Engineering Intern", role_family: "backend", apply_url: "https://x.example", source_url: "https://x.example", location: "Pune", description: "Build APIs for the metering team." });
+      return { usage: { model: "fake", turns: 1, input_tokens: 0, output_tokens: 0 }, output: { matches: [] } };
+    };
+    await processOne(await signIn("worker", "worker"), { signingKey: SIGNING_KEY, claudeToken: "fake" }, { runClaude, getJson: async () => ({ status: 404, body: null }), getPageText: async () => ({ status: 200, text: "Backend Engineering Intern" }) });
+    // The same job now has its details, and keeps its stage.
+    await expect(page.getByRole("dialog").getByRole("link", { name: "Open application" })).toHaveAttribute("href", "https://vayu-energy.example/jobs/7");
+    await expect(page.getByRole("dialog").getByLabel("Stage")).toHaveValue("applied");
+    await page.goto("/jobs");
+    await expect(page.getByText("Vayu Energy")).toHaveCount(1);
   });
 
   test("uploads a file, refuses a fake one and archives", async ({ page }) => {

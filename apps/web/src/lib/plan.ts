@@ -61,9 +61,9 @@ export function threadState(messages: Message[], now: string): ThreadState {
   return next.length || messages.some((m) => m.status === "sent") ? "waiting" : "done";
 }
 
-/** Applications come from the board's history, outreach from messages you marked as sent. */
-export function progress(events: StageEvent[], sent: string[], now: string) {
-  const applied = events.filter((e) => e.to_stage === "applied").map((e) => day(e.created_at));
+/** Applications count on the day you applied, outreach on the day you marked it as sent. */
+export function progress(appliedAt: string[], events: StageEvent[], sent: string[], now: string) {
+  const applied = appliedAt.map(day);
   const reached = sent.map(day);
   const active = new Set([...applied, ...reached, ...events.filter((e) => ["outreach", "follow_up"].includes(e.to_stage ?? "")).map((e) => day(e.created_at))]);
   // Today not being done yet does not break a streak; a missed yesterday does.

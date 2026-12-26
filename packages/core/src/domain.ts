@@ -87,7 +87,7 @@ export const jobRequest = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("discover"), params: z.object({ target: z.number().int().min(1).max(10) }) }),
   z.object({
     kind: z.literal("import"),
-    params: z.object({ url: z.url({ protocol: /^https$/ }).max(1000), text: z.string().trim().min(80).max(15000) }),
+    params: z.object({ url: z.url({ protocol: /^https$/ }).max(1000), text: z.string().trim().min(80).max(15000), opportunity_id: z.uuid().optional() }),
   }),
   z.object({ kind: z.literal("match"), params: z.object({ opportunity_ids: z.array(z.uuid()).min(1).max(15) }) }),
   z.object({ kind: z.literal("verify"), params: z.object({ opportunity_ids: z.array(z.uuid()).min(1).max(50) }) }),

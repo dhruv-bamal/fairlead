@@ -42,7 +42,7 @@ Results are saved one by one, so hitting a usage limit midway keeps everything f
 2. Code reads only the sender, subject and preview, and picks those tied to a saved job, a hiring service or hiring words. Up to 40 are opened per sync; the rest wait for the next one.
 3. **Sorting, Haiku without tools.** Claude names the kind, the job, the deciding sentence and any date. It sees up to 3,000 characters of each email, with logins and codes removed.
 4. Code decides what may happen. A confirmation, rejection, assessment or expected reply updates the job by itself only if the sentence is really in the email, the wording fits the kind, Gmail confirmed the sender, the address is known and exactly one job matches. The database allows only those four kinds, and only forward moves.
-5. Everything else goes to the review queue with the reason. You choose the job and stage, or dismiss it.
+5. Everything else goes to the review queue with the reason. You choose the job and stage, or dismiss it. For an application you made elsewhere, you can add the job from the email. Code suggests the company and role, and you check them. Pasting the posting later completes that same job.
 6. An approved message found in your Sent folder, with the same address and subject, is marked as sent.
 7. **Reply drafts, Sonnet without tools,** follow the same path as outreach: checked, approved by you, then copied to Gmail as a draft if you ask.
 

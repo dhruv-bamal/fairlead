@@ -218,6 +218,92 @@ describe("the daily check", () => {
   });
 });
 
+describe("a job added from an email", () => {
+  const THANKS = "Thank you for applying to Kite.";
+  const key = (company: string, title: string) => ({ company, title, company_key: companyKey(company), dedupe_key: dedupeKey(company, title, null), role_family: "backend" });
+  const add = (id: string, p: object = key("Kite", "Backend Intern"), to: string | null = "applied", by = owner) => by.rpc("add_email_job", { p_email: id, p, p_stage: to });
+  const arrive = async (...ids: string[]) => {
+    await sync(fakeGmail({ inbox: ids.map((id, i) => mail(id, { from_name: "Kite Hiring", subject: "Your application to Kite", text: THANKS, received_at: hours(24 * 9 - i) })) }).gmail, () => ({ emails: ids.map((_, i) => said(i + 1, "confirmation", THANKS, { application_id: null })) }));
+    return emails();
+  };
+  const saved = async () => (await owner.from("opportunities").select("id, title, apply_url, vacancy, source_kind, location, companies(name), applications(id, stage, applied_at)").eq("dedupe_key", dedupeKey("Kite", "Backend Intern", null))).data!;
+  const posting = { ...key("Kite", "Backend Intern"), title: "Backend Intern", location: "Pune", dedupe_key: dedupeKey("Kite", "Backend Intern", "Pune"), description: "Build APIs", work_mode: "onsite", employment_type: "internship", ppo: "unknown", vacancy: "open", source_kind: "manual", skills: ["Go"], apply_url: "https://kite.example/1", canonical_url: "https://kite.example/1", source_url: "https://kite.example/1" };
+  const record = async (kind: "import" | "discover", p: object) => {
+    const job = signJob(kind === "import" ? { kind, params: { url: "https://kite.example/1", text: "x".repeat(90) } } : { kind, params: { target: 1 } }, SIGNING_KEY);
+    await owner.from("agent_jobs").insert(job);
+    await worker.rpc("claim_job");
+    const r = await worker.rpc("record_opportunity", { p_job: job.id, p });
+    await worker.rpc("finish_job", { p_job: job.id, p_ok: true, p_error: null, p_summary: {} });
+    return r.data;
+  };
+
+  it("keeps the day you applied, and a second email joins the same job", async () => {
+    const [first, second] = await arrive("a", "b");
+    expect((await add(first.id)).error).toBeNull();
+    const [job] = await saved();
+    const app = [job!.applications].flat()[0] as { stage: string; applied_at: string };
+    expect([job!.apply_url, job!.vacancy, app.stage, Date.parse(app.applied_at)]).toEqual([null, "unverified", "applied", Date.parse(first.received_at)]);
+    await add(second.id, key("Kite", "Interns, Backend"));
+    expect(await saved()).toHaveLength(1);
+    expect((await emails()).map((e) => [e.status, e.added_job, e.to_stage])).toEqual([["done", true, "applied"], ["done", false, null]]);
+    expect((await add(first.id)).error?.message).toBe("wrong_order");
+  });
+  it("undo takes the job out again, but not once something else has happened to it", async () => {
+    const [e] = await arrive("a");
+    await add(e.id);
+    expect((await decide(e.id, "undo")).error).toBeNull();
+    expect(await saved()).toEqual([]);
+    expect((await owner.from("companies").select("name")).data).toEqual([{ name: "Acme" }]);
+    expect((await emails())[0]).toMatchObject({ status: "review", application_id: null, added_job: false });
+
+    const id = (await add(e.id)).data;
+    await owner.from("application_tasks").insert({ application_id: id, text: "Ask about dates" });
+    await decide(e.id, "undo");
+    expect((await emails())[0]).toMatchObject({ status: "review", application_id: id });
+    expect([(await saved())[0]!.applications].flat()[0]).toMatchObject({ stage: "discovered", applied_at: null });
+  });
+  it("undo leaves a job you moved yourself", async () => {
+    const [e] = await arrive("a");
+    const id = (await add(e.id)).data;
+    await owner.from("applications").update({ stage: "follow_up" }).eq("id", id);
+    await decide(e.id, "undo");
+    expect([(await saved())[0]!.applications].flat()[0]).toMatchObject({ stage: "follow_up" });
+  });
+  it("gets its details from the posting instead of being saved twice", async () => {
+    const [e] = await arrive("a");
+    await add(e.id);
+    const [before] = await saved();
+    const details = async () => (await owner.from("opportunities").select("id, title, apply_url, location, vacancy, skills").eq("id", before!.id).single()).data;
+    // Claude may read the title differently, so the job you chose decides.
+    expect(await record("import", { ...posting, title: "Go Developer Intern", dedupe_key: dedupeKey("Kite", "Go Developer Intern", "Pune"), fill: before!.id })).toEqual({ id: before!.id, outcome: "new" });
+    expect(await details()).toEqual({ id: before!.id, title: "Go Developer Intern", apply_url: "https://kite.example/1", location: "Pune", vacancy: "open", skills: ["Go"] });
+    expect(await record("import", posting)).toEqual({ id: before!.id, outcome: "duplicate" });
+  });
+  it("is recognised by a later search", async () => {
+    const [e] = await arrive("a");
+    await add(e.id);
+    const [before] = await saved();
+    expect(await record("discover", { ...posting, source_kind: "web" })).toEqual({ id: before!.id, outcome: "duplicate" });
+    expect((await owner.from("opportunities").select("apply_url").eq("id", before!.id).single()).data!.apply_url).toBe("https://kite.example/1");
+    expect((await record("discover", { ...posting, title: "Data Intern", dedupe_key: dedupeKey("Kite", "Data Intern", null), canonical_url: "https://kite.example/2" })).outcome).toBe("new");
+  });
+  it("is not checked, scored or planned without its posting", async () => {
+    const [e] = await arrive("a");
+    await add(e.id);
+    const { id } = (await saved())[0]!;
+    expect(await run({ kind: "match", params: { opportunity_ids: [id] } }, null)).toMatchObject({ status: "succeeded", summary: { scored: 0 }, seen: [] });
+    expect(await run({ kind: "verify", params: { opportunity_ids: [id] } }, null)).toMatchObject({ summary: { open: 0, closed: 0, unverified: 0 } });
+    expect((await run({ kind: "strategy", params: { opportunity_id: id } }, null)).error).toContain("paste its posting first");
+  });
+  it("can be added only by the owner, with a company and a role", async () => {
+    const [e] = await arrive("a");
+    for (const c of [stranger, worker, anon]) expect((await add(e.id, undefined, "applied", c)).error).toBeTruthy();
+    for (const p of [{}, { ...key("Kite", "Intern"), title: " " }, { ...key("Kite", "Intern"), dedupe_key: "kite||" }]) expect((await add(e.id, p)).error?.message).toBe("invalid_job");
+    expect((await owner.from("opportunities").insert({ title: "x" })).error).toBeTruthy();
+    expect(await saved()).toEqual([]);
+  });
+});
+
 describe("who may do what", () => {
   it("only the owner decides, and only the worker records", async () => {
     await sync(fakeGmail({ inbox: [mail("a", { text: REJECT, sender_ok: false })] }).gmail, () => ({ emails: [said(1, "rejection", REJECT)] }));

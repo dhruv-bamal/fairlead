@@ -14,7 +14,7 @@ import { strategyJob } from "./strategy.ts";
 import { verify } from "./verify.ts";
 
 /** Saves a posting you pasted, for sites that must not be read automatically. */
-async function importPosting(ctx: JobContext, params: { url: string; text: string }) {
+async function importPosting(ctx: JobContext, params: { url: string; text: string; opportunity_id?: string }) {
   const { profile } = await loadProfile(ctx);
   ctx.emit("stage", "Claude is reading the posting you pasted");
   const { record, added, pages } = createRecorder(ctx, { target: 1, pasted: params, sourceKind: "manual" });

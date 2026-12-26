@@ -21,7 +21,7 @@ export default async function TodayPage() {
     db.from("application_events").select("to_stage, created_at").eq("kind", "stage").gte("created_at", since).limit(1000),
   ]);
   const plan = dailyPlan(jobs, now, { steps, messages });
-  const done = progress((events ?? []) as StageEvent[], messages.flatMap((m) => (m.purpose === "reply" ? [] : m.sent_at ?? [])), now);
+  const done = progress(jobs.flatMap((j) => j.application.applied_at ?? []), (events ?? []) as StageEvent[], messages.flatMap((m) => (m.purpose === "reply" ? [] : m.sent_at ?? [])), now);
   const goals = [["Applications", done.applications, GOALS.applications], ["Outreach", done.outreach, GOALS.outreach]] as const;
   const date = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
 

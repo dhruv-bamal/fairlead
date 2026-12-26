@@ -135,7 +135,7 @@ export async function replyJob(ctx: JobContext, { email_id }: { email_id: string
   const team = !e.from_name || /\b(team|recruit\w*|talent|careers?|hr|hiring|people|jobs?|support|noreply)\b/i.test(e.from_name) || normalText(e.from_name).includes(normalText(company.name));
   const contact = { id: "sender", name: team ? "team" : e.from_name };
   const known: DraftContext = {
-    profile, company: company.name, title: o.title, applyUrl: o.apply_url, skills: o.skills ?? [], contacts: [{ id: "sender", name: e.from_name }],
+    profile, company: company.name, title: o.title, applyUrl: o.apply_url ?? "", skills: o.skills ?? [], contacts: [{ id: "sender", name: e.from_name }],
     facts: [text, e.subject, o.description ?? "", ...(company.dossier?.facts ?? []).map((f) => f.text)].join("\n"),
   };
   // Blanks are for you to fill in, so they are not checked as claims.

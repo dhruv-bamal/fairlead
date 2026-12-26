@@ -134,7 +134,7 @@ Rules:
 - application_id is one of the listed saved jobs for that email, or null. Never guess between two jobs at one company.
 - clear is false if the kind or the job is uncertain, if the email covers several jobs, or if it only asks for information.
 - event: for an interview, its date. For an assessment, the last date to finish it. Work the date out from the words and the day the email arrived. words are copied exactly. Leave event out when no date is given.
-- summary is one plain sentence with what the student needs to know. No links, phone numbers or codes.
+- summary is one plain sentence with what the student needs to know. Name the company and the role in the email's own words when it gives them, as in "for the Backend Intern role at Acme". No links, phone numbers or codes.
 - Answer for every email, with the same numbers.
 
 ${MAIL_UNTRUSTED}`;

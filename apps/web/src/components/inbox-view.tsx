@@ -1,8 +1,9 @@
 "use client";
-import { MAIL_KINDS, noReply, STAGE_IDS, stageLabel, type Stage } from "@fairlead/core";
+import { jobInEmail, MAIL_KINDS, noReply, STAGE_IDS, stageLabel, titleKey, type Stage } from "@fairlead/core";
 import { ExternalLink, LoaderCircle, RefreshCw } from "lucide-react";
 import Link from "next/link";
-import { decideEmail, requestJob } from "@/lib/actions";
+import { useState } from "react";
+import { addEmailJob, decideEmail, requestJob } from "@/lib/actions";
 import type { Inbox, InboxEmail } from "@/lib/data";
 import { dayLabel, stamp } from "@/lib/format";
 import { threadUrl, useGmail } from "./gmail";
@@ -62,6 +63,15 @@ function OpenEmail({ email }: { email: InboxEmail }) {
 }
 
 function Review({ email: e, jobs, act, pending }: { email: InboxEmail; jobs: Jobs; act: Act; pending: boolean }) {
+  const found = jobInEmail(e);
+  const saved = jobs.find((j) => j.id === e.application_id);
+  // Starts as a new job when an application is confirmed for a role that is not saved.
+  const [adding, setAdding] = useState(e.kind === "confirmation" && !!found.company && !!found.title && (!saved || titleKey(saved.title) !== titleKey(found.title)));
+  const save = (f: FormData) => {
+    const text = (name: string) => String(f.get(name) ?? "");
+    const stage = (text("stage") || null) as Stage | null;
+    act(() => (adding ? addEmailJob(e.id, { company: text("company"), title: text("title") }, stage) : decideEmail(e.id, "confirm", text("job") || null, stage)), adding ? "Job added" : "Recorded");
+  };
   return (
     <article aria-label={`${MAIL_KINDS[e.kind]} from ${sender(e)}`} className="rounded-lg border border-line bg-panel p-4">
       <Head email={e} />
@@ -69,14 +79,18 @@ function Review({ email: e, jobs, act, pending }: { email: InboxEmail; jobs: Job
       <p className="mt-2.5">{e.summary}</p>
       {e.quote && <blockquote className="mt-2 border-l-2 border-line pl-3 text-muted [overflow-wrap:anywhere]">“{e.quote}”</blockquote>}
       {e.reasons.length > 0 && <ul aria-label="Why this needs your review" className="mt-3 list-disc space-y-0.5 pl-4 text-xs text-warn">{e.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
-      <form className="mt-3.5 grid gap-3 sm:grid-cols-2" action={(f) => act(() => decideEmail(e.id, "confirm", String(f.get("job")) || null, (String(f.get("stage")) || null) as Stage | null), "Recorded")}>
-        <label className="space-y-1.5"><span className="text-muted">Job</span>
-          <select name="job" required defaultValue={e.application_id ?? ""} className="field"><option value="">Choose a job</option>{jobs.map((j) => <option key={j.id} value={j.id}>{j.company}, {j.title}</option>)}</select></label>
-        <label className="space-y-1.5"><span className="text-muted">Move it to</span>
-          <select name="stage" defaultValue={e.proposed_stage ?? ""} className="field"><option value="">Leave it where it is</option>{STAGE_IDS.map((s) => <option key={s} value={s}>{stageLabel(s)}</option>)}</select></label>
+      <form className="mt-3.5 grid gap-3 sm:grid-cols-2" action={save}>
+        {adding ? <>
+          <label className="space-y-1.5"><span className="text-muted">Company</span><input name="company" required minLength={2} maxLength={120} defaultValue={found.company} className="field" /></label>
+          <label className="space-y-1.5"><span className="text-muted">Role</span><input name="title" required minLength={2} maxLength={200} defaultValue={found.title} className="field" /></label>
+        </> : <label className="space-y-1.5"><span className="text-muted">Job</span>
+          <select name="job" required defaultValue={e.application_id ?? ""} className="field"><option value="">Choose a job</option>{jobs.map((j) => <option key={j.id} value={j.id}>{j.company}, {j.title}</option>)}</select></label>}
+        <label className="space-y-1.5"><span className="text-muted">{adding ? "Stage" : "Move it to"}</span>
+          <select key={String(adding)} name="stage" defaultValue={e.proposed_stage ?? (adding ? "applied" : "")} className="field">{!adding && <option value="">Leave it where it is</option>}{STAGE_IDS.map((s) => <option key={s} value={s}>{stageLabel(s)}</option>)}</select></label>
         {(e.event_on || e.event_words) && <p className="text-xs text-muted sm:col-span-2">{e.event_on ? `Adds a step for ${dayLabel(e.event_on)}. The email says “${e.event_words}”.` : `The email says “${e.event_words}”, but the date is not certain. Add the step yourself on the job.`}</p>}
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-          <Button type="submit" tone="primary" disabled={pending}>Confirm</Button>
+          <Button type="submit" tone="primary" disabled={pending}>{adding ? "Add job" : "Confirm"}</Button>
+          <Button disabled={pending} onClick={() => setAdding(!adding)}>{adding ? "Choose a saved job" : "Add as a new job"}</Button>
           <Button disabled={pending} onClick={() => act(() => decideEmail(e.id, "dismiss", null, null))}>Dismiss</Button>
           <OpenEmail email={e} />
         </div>
@@ -96,7 +110,7 @@ function Recorded({ email: e, jobs, act, pending }: { email: InboxEmail; jobs: J
         {done ? <>
           {job && <Link href={`/jobs?job=${job.opportunity_id}`} className="underline underline-offset-2">{job.title}, {job.company}</Link>}
           {e.from_stage && e.to_stage && <Tag className="text-ink">{stageLabel(e.from_stage)} → {stageLabel(e.to_stage)}</Tag>}
-          <span>{e.decided_by === "worker" ? "Recorded automatically" : "Confirmed by you"}</span>
+          <span>{e.decided_by === "worker" ? "Recorded automatically" : e.added_job ? "Added as a new job by you" : "Confirmed by you"}</span>
         </> : "Dismissed"}
       </p>
       {e.reply.error && <p role="alert" className="mt-1.5 text-xs text-bad">No reply was drafted: {e.reply.error}</p>}

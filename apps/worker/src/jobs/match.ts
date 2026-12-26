@@ -23,7 +23,9 @@ export async function matchOpportunities(ctx: JobContext, { opportunity_ids }: {
   const { data, error } = await ctx.db
     .from("opportunities")
     .select("id, title, role_family, description, location, work_mode, employment_type, comp_min, comp_max, comp_currency, comp_period, experience_text, experience_min_years, eligibility, skills, ppo, posted_on, vacancy, evidence, companies(name, basics)")
-    .in("id", opportunity_ids);
+    .in("id", opportunity_ids)
+    // A job added from an email has nothing to judge until its posting is pasted.
+    .not("apply_url", "is", null);
   if (error) throw new Error(error.message);
   const jobs = data ?? [];
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });

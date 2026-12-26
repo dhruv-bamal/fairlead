@@ -69,7 +69,7 @@ export function JobsView({ jobs, profileVersion }: { jobs: Job[]; profileVersion
         words.every((w) => `${j.title} ${j.company.name} ${j.location} ${j.skills.join(" ")}`.toLowerCase().includes(w)),
     );
   }, [jobs, view, filters, text]);
-  const unscored = jobs.filter((j) => j.vacancy !== "closed" && VIEWS.fresh![1](j) && (!j.match || (profileVersion != null && j.match.profile_version < profileVersion))).slice(0, 15);
+  const unscored = jobs.filter((j) => j.apply_url && j.vacancy !== "closed" && VIEWS.fresh![1](j) && (!j.match || (profileVersion != null && j.match.profile_version < profileVersion))).slice(0, 15);
   const filtered = !!text || Object.values(filters).some(Boolean);
 
   return (

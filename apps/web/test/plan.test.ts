@@ -21,8 +21,10 @@ describe("the daily plan", () => {
     expect(plan["Follow up"]).toEqual(["Follow up with Ravi Kumar"]);
   });
   it("counts sent messages and applications by Indian date", () => {
-    expect(progress([{ to_stage: "applied", created_at: "2026-12-24T19:00:00Z" }], ["2026-12-25T05:00:00Z", "2026-12-24T10:00:00Z"], now)).toEqual({ applications: 1, outreach: 1, streak: 2 });
-    expect(progress([], [], now)).toEqual({ applications: 0, outreach: 0, streak: 0 });
+    expect(progress(["2026-12-24T19:00:00Z"], [], ["2026-12-25T05:00:00Z", "2026-12-24T10:00:00Z"], now)).toEqual({ applications: 1, outreach: 1, streak: 2 });
+    // An old application added today is not today's work.
+    expect(progress(["2026-12-07T10:00:00Z"], [{ to_stage: "applied", created_at: "2026-12-25T05:00:00Z" }], [], now)).toEqual({ applications: 0, outreach: 0, streak: 0 });
+    expect(progress([], [], [], now)).toEqual({ applications: 0, outreach: 0, streak: 0 });
   });
 });
 

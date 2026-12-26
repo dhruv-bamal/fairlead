@@ -1,12 +1,13 @@
 "use client";
 import { OLD_POSTING_DAYS, postingAge, ROLE_FAMILIES, STAGES, stageLabel, type EvidenceField, type RoleFamily, type Stage } from "@fairlead/core";
-import { ExternalLink, FileText, RefreshCw, X } from "lucide-react";
+import { ClipboardPaste, ExternalLink, FileText, RefreshCw, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { getHistory, requestJob, updateApplication } from "@/lib/actions";
 import type { Job } from "@/lib/data";
 import { dayLabel, pay, stamp, today, word } from "@/lib/format";
+import { ImportDialog } from "./import-dialog";
 import { JobPlanSections } from "./job-plan";
 import { ResumeLinks } from "./resume-links";
 import { Bullets, Button, Meter, Section, Status, Tag } from "./ui";
@@ -29,6 +30,7 @@ export function JobSheet({ job, profileVersion, onClose }: { job: Job | null; pr
 function Body({ job, profileVersion }: { job: Job; profileVersion: number | null }) {
   const [pending, start] = useTransition();
   const { application: app, match } = job;
+  const [pasting, setPasting] = useState(false);
   const [usedId, showUsed] = useOptimistic(app.resume_id);
   const save = (change: Parameters<typeof updateApplication>[1], done?: string) =>
     start(async () => {
@@ -74,20 +76,23 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
           {job.employment_type !== "unknown" && <Tag>{word(job.employment_type)}</Tag>}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a href={job.apply_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-on-accent hover:opacity-90">Open application <ExternalLink size={13} aria-hidden /></a>
+          {job.apply_url ? <a href={job.apply_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-on-accent hover:opacity-90">Open application <ExternalLink size={13} aria-hidden /></a>
+            : <Button tone="primary" onClick={() => setPasting(true)}><ClipboardPaste size={13} aria-hidden /> Paste the posting</Button>}
           <label className="flex items-center gap-2"><span className="sr-only">Stage</span>
             <select className="field w-auto" value={app.stage} disabled={pending} onChange={(e) => save({ stage: e.target.value as Stage }, `Moved to ${stageLabel(e.target.value)}`)}>
               {STAGES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
-          <Button onClick={() => ask("verify", "Checking on your Mac")} disabled={pending}><RefreshCw size={13} aria-hidden /> Check if open</Button>
+          {job.apply_url && <Button onClick={() => ask("verify", "Checking on your Mac")} disabled={pending}><RefreshCw size={13} aria-hidden /> Check if open</Button>}
         </div>
-        <p className="mt-3 text-xs text-muted">{job.verification_note ?? "Not checked yet"}{job.verified_at && ` · ${stamp(job.verified_at)}`}</p>
+        <p className="mt-3 text-xs text-muted">{job.verification_note ?? "Not checked yet"}{job.verified_at && ` · ${stamp(job.verified_at)}`}{!job.apply_url && ". Fairlead knows only the company and role until you paste the posting."}</p>
+        {!job.apply_url && <ImportDialog open={pasting} onOpenChange={setPasting} job={job} />}
         {age != null && age > OLD_POSTING_DAYS && <p className="mt-2 text-xs text-warn">Posted {age} days ago. It may be filled or always open, so ask before you spend time on it.</p>}
       </div>
 
       <Section title={match ? `Match: ${match.score} out of 100` : "Match"}>
-        {!match && <p className="text-muted">This job has not been scored. <button type="button" className="text-accent underline" onClick={() => ask("match", "Scoring on your Mac")}>Score it</button></p>}
+        {!match && !job.apply_url && <p className="text-muted">The score needs the posting.</p>}
+        {!match && job.apply_url && <p className="text-muted">This job has not been scored. <button type="button" className="text-accent underline" onClick={() => ask("match", "Scoring on your Mac")}>Score it</button></p>}
         {match && (
           <div className="space-y-4">
             {stale && <p className="text-xs text-warn">Scored before your latest profile change. <button type="button" className="underline" onClick={() => ask("match", "Scoring on your Mac")}>Score again</button></p>}
@@ -133,7 +138,7 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
           {job.used && job.used.id !== job.resume?.id && <p className="text-xs text-muted">You applied with <a href={`/resumes?open=${job.used.id}`} className="underline underline-offset-2">{job.used.title}, version {job.used.version}</a>.</p>}
           {job.tailoring.error && !job.tailoring.busy && <p className="text-xs text-bad">{job.tailoring.error}</p>}
           <div className="flex flex-wrap items-center gap-3">
-            <Button disabled={pending || job.tailoring.busy || profileVersion == null} onClick={() => start(async () => { const r = await requestJob({ kind: "resume", params: { opportunity_id: job.id } }); if (r.ok) toast.message("Tailoring on your Mac"); else toast.error(r.message); })}>
+            <Button disabled={pending || job.tailoring.busy || !job.apply_url || profileVersion == null} onClick={() => start(async () => { const r = await requestJob({ kind: "resume", params: { opportunity_id: job.id } }); if (r.ok) toast.message("Tailoring on your Mac"); else toast.error(r.message); })}>
               <FileText size={13} aria-hidden /> {job.tailoring.busy ? "Tailoring on your Mac…" : job.resume?.kind === "job" ? "Tailor again" : "Tailor for this job"}
             </Button>
             {job.resume && (
@@ -151,7 +156,7 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
       </Section>
 
       <Section title="The job">
-        <p className="leading-relaxed">{job.description}</p>
+        {job.description && <p className="leading-relaxed">{job.description}</p>}
         {job.company.basics.summary && <p className="mt-3 leading-relaxed text-muted">{job.company.name}: {job.company.basics.summary}</p>}
         <dl className="mt-4 divide-y divide-line">
           {facts.map(([label, value, field]) => {

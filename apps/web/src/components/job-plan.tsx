@@ -21,7 +21,7 @@ export function JobPlanSections({ job, profileVersion }: { job: Job; profileVers
 
   if (!plan) return <Section title="Application plan"><p className="text-muted">{failed ? <>The plan could not be loaded. <button type="button" className="underline" onClick={() => void load()}>Try again</button></> : "Loading…"}</p></Section>;
   const { strategy, steps, messages, contacts, dossier, run } = plan;
-  const blocked = pending || run.busy || job.vacancy === "closed" || profileVersion == null;
+  const blocked = pending || run.busy || job.vacancy === "closed" || !job.apply_url || profileVersion == null;
   const ask = (kind: "strategy" | "dossier") => act(() => preparePlan(app, job.id, kind), kind === "strategy" ? "Your Mac is preparing the plan" : "Your Mac is researching the company");
   const threads = messages.filter((m) => !m.parent_id).map((m) => [m, ...messages.filter((x) => x.parent_id === m.id)]);
   const topics = (Object.keys(TOPICS) as Topic[]).flatMap((t) => { const facts = dossier?.facts.filter((f) => f.topic === t) ?? [], unsure = dossier?.unconfirmed?.filter((u) => u.topic === t) ?? []; return facts.length || unsure.length ? [[t, facts, unsure] as const] : []; });
@@ -36,7 +36,7 @@ export function JobPlanSections({ job, profileVersion }: { job: Job; profileVers
               <ol className="space-y-2">{strategy.detail.routes.map((r, i) => <li key={r.route} className="grid grid-cols-[1.25rem_1fr] gap-1.5"><span className="text-muted tabular-nums">{i + 1}.</span><span><span className="font-medium">{word(r.route)}.</span> {r.why}</span></li>)}</ol>
               {strategy.detail.risks.length > 0 && <div><p className="mb-1.5 text-muted">Know before you apply</p><Bullets items={strategy.detail.risks} /></div>}
             </>
-          ) : <p className="text-muted">{job.vacancy === "closed" ? "This job has closed, so there is nothing to plan." : "Claude researches the company, picks the best way in, and writes a checklist and message drafts. You send everything yourself."}</p>}
+          ) : <p className="text-muted">{job.vacancy === "closed" ? "This job has closed, so there is nothing to plan." : !job.apply_url ? "Paste the posting first, so Claude knows what the job asks for." : "Claude researches the company, picks the best way in, and writes a checklist and message drafts. You send everything yourself."}</p>}
           {steps.length > 0 && <ul aria-label="Checklist" className="space-y-1.5">{steps.map((s) => <StepRow key={s.id} step={s} act={act} pending={pending} />)}</ul>}
           {(strategy || steps.length > 0) && <NewStep application={app} act={act} pending={pending} />}
           {run.error && !run.busy && <p className="text-xs text-bad">{run.error}</p>}

@@ -43,7 +43,7 @@ export async function checkVacancy(ctx: Pick<JobContext, "getJson" | "getPageTex
 /** Handles one posting submitted by Claude: check it, grade it, save it, and say what happened. */
 export function createRecorder(
   ctx: JobContext,
-  opts: { target: number; known?: Map<string, Posting>; pasted?: { url: string; text: string }; sourceKind: "board" | "web" | "manual" },
+  opts: { target: number; known?: Map<string, Posting>; pasted?: { url: string; text: string; opportunity_id?: string }; sourceKind: "board" | "web" | "manual" },
 ) {
   const added: string[] = [];
   const pages = new Map<string, string>();
@@ -90,6 +90,7 @@ export function createRecorder(
         vacancy: checked.vacancy,
         verification_note: checked.note,
         source_kind: opts.sourceKind,
+        fill: opts.pasted?.opportunity_id ?? null,
       },
     });
     if (result.outcome === "duplicate") {

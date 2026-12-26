@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyDigest, gradeMail, hideCodes, parseSender, senderOk, worthReading, type DailyItems, type Mail, type MailClaim, type MailJob } from "../src/index.ts";
+import { dailyDigest, gradeMail, hideCodes, jobInEmail, parseSender, senderOk, worthReading, type DailyItems, type Mail, type MailClaim, type MailJob } from "../src/index.ts";
 
 const job = (over: Partial<MailJob> = {}): MailJob => ({ id: "a1", title: "Backend Intern", company: "Beacon AI", website: "https://www.beacon.example", stage: "applied", people: ["ravi@beacon.example"], wrote_to: [], ...over });
 const other = job({ id: "a2", title: "Data Intern", company: "Kite (formerly Paper Boat)", website: null, people: [] });
@@ -106,5 +106,24 @@ describe("the daily reminder", () => {
     const d = dailyDigest({ ...none, ready: 1, review: [{ kind: "interview", from: "Ravi", subject: "Call" }], steps: [{ ...at, text: "Apply", kind: "apply", on: "2026-12-24" }, { ...at, text: "Interview: 26 Dec, 3 pm", kind: "interview", on: "2026-12-26" }] }, "2026-12-25", "https://site.example")!;
     expect(d.subject).toBe("Fairlead: 4 things for Fri, 25 Dec");
     expect(d.body).toBe("Interviews and assessments\n- Interview: 26 Dec, 3 pm (Backend Intern, Beacon AI), Sat, 26 Dec\n\nEmails that need your answer\n- Interview invitation from Ravi: Call\n\nSteps due\n- Apply (Backend Intern, Beacon AI), overdue since Thu, 24 Dec\n\nApproved and not sent yet\n- 1 message\n\nOpen Fairlead: https://site.example\nYou get this once a day when something is due. Turn it off in Settings.\n");
+  });
+});
+
+describe("the company and role in an email", () => {
+  const read = (subject: string, from_name: string, summary: string, quote: string | null = null) => { const j = jobInEmail({ subject, from_name, summary, quote }); return [j.company, j.title]; };
+  it.each([
+    ["Application to Kite successfully submitted", "Wellfound", "Wellfound confirms your application for the Backend Engineering Intern role at Kite was submitted.", "Your application has been submitted!", "Kite", "Backend Engineering Intern"],
+    ["Application to kiran ventures successfully submitted", "Wellfound", "Wellfound confirms your application for the Forward Deployed Engineering Intern role at kiran ventures was submitted.", null, "kiran ventures", "Forward Deployed Engineering Intern"],
+    ["Application for Intern - Software Development received, Thank you!", "Beacon Commerce Pvt. Ltd. Hiring team", "Beacon Commerce received your application.", "This email is to confirm that we have received your application.", "Beacon Commerce", "Intern - Software Development"],
+    ["Your application to Paper Boat has landed - Thank you!", "Paper Boat Hiring Team", "Paper Boat received your application.", "Thanks for applying for the Intern - Software Engineer (Backend) role at Paper Boat.", "Paper Boat", "Intern - Software Engineer (Backend)"],
+    ["Your Beacon Application Status", "Beacon Talent Acquisition", "Beacon will not move your Associate System Engineer application forward.", "We have decided to move forward with other candidates.", "Beacon", "Associate System Engineer"],
+    ["Update", "Beacon.AI Careers", "Beacon.AI received your application.", "We received your application for the position of Backend Engineer at Beacon.AI.", "Beacon.AI", "Backend Engineer"],
+    ["Invitation for Interview - Fresher Backend Developer Position", "HR Team", "They invite you to a call.", "We are pleased to invite you for an interview.", "", "Fresher Backend Developer"],
+    ["Your application was sent to Kite Labs", "LinkedIn", "LinkedIn sent your application for Data Engineer Intern at Kite Labs.", null, "Kite Labs", "Data Engineer Intern"],
+  ])("reads “%s” from %s", (subject, from, summary, quote, company, title) => expect(read(subject, from, summary, quote)).toEqual([company, title]));
+  it("leaves out what is not plainly there", () => {
+    expect(read("An update from Kite, Beacon and 4 others", "Wellfound", "Several of your applications expired.", "Your applications to the following companies have expired.")).toEqual(["", ""]);
+    expect(read("Application Status Update", "Coach Place", "Not shortlisted.", "Your profile has not been shortlisted for the next stage of the interview process at Kite.")).toEqual(["Kite", ""]);
+    expect(read("You have been selected", "HR TEAM", "You were shortlisted for a KITE role.", "You are shortlisted for an opportunity at KITE – one of the leading names!")).toEqual(["KITE", ""]);
   });
 });
