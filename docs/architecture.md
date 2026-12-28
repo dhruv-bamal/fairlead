@@ -48,6 +48,24 @@ Results are saved one by one, so hitting a usage limit midway keeps everything f
 
 The database never receives the full text of an email. For emails that were not about a job it keeps only the id and the time, so they are not read twice.
 
+## Telling a fake invitation from a real one
+
+Invitations, tests, offers and replies are checked in `packages/core/src/spam.ts`. Claude may point at a doubt, but only with words that are in the email, and its word alone is never enough.
+
+- One sign is enough when the email asks you to pay.
+- Otherwise it takes two: it speaks for a company from another address, it came three or more times, it asks you to call or message a number, Gmail could not confirm the sender, or Claude doubts it.
+- None of these count when a hiring service or job site sent it, when it comes from the address of a saved company or person, or when that company confirmed an application of yours earlier.
+- An email that looks fake goes to its own list. It changes no job, makes no round and is left out of reminders. Your own answer covers every copy and later emails from that sender.
+
+## How analytics counts
+
+`packages/core/src/analytics.ts` works everything out from `application_events` each time the page opens. Nothing is stored, so nothing can drift.
+
+- A job that was moved back on the board counts as corrected. A rejection keeps what was reached before it.
+- An answer counts from the day the email arrived.
+- Rates use applications that are at least 14 days old. A percentage needs 10 of them and shows its 95% Wilson interval. One group is called better only when the intervals do not overlap.
+- The suggestions are fixed rules with their numbers in the text. No AI writes them.
+
 ## An interview or test, step by step
 
 1. A round is created when you confirm an invitation in the review queue, or when you add one yourself. A clear email about a test adds its own round. A later email about the same round updates it. Adding a round moves the job forwards on the board, never back.

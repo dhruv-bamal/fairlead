@@ -8,3 +8,5 @@ export * from "./resume.ts";
 export * from "./outreach.ts";
 export * from "./mail.ts";
 export * from "./interview.ts";
+export * from "./spam.ts";
+export * from "./analytics.ts";

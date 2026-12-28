@@ -3,11 +3,10 @@
 Updated 2026-12-28. Start here when resuming work.
 
 ## Done
-Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, Gmail sync with a review queue, reply drafts, daily check and reminders, interviews and tests with preparation, documents, CSV and JSON export, tests, CI, docs.
+Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, Gmail sync with a review queue, reply drafts, daily check and reminders, interviews and tests with preparation, documents, a check for fake invitations, analytics, CSV and JSON export, tests, CI, docs.
 
 ## Next, in order
-1. Analytics.
-2. Encrypted backup and restore, including uploaded resume and document files.
+1. Encrypted backup and restore, including uploaded resume and document files.
 
 ## Not verified yet
 - How the Word file looks in Microsoft Word. Its text, headings, bullets and links are tested, but Word is not installed on this Mac.
@@ -16,6 +15,16 @@ Core rules, database and access rules, Mac worker, search, matching, paste a job
 - Adding a job from a real email, and completing it by pasting its posting with the real Claude. Both are tested with made-up data.
 - Preparing a real round on the hosted site, and a real invitation creating its round there. Both work on the local copy.
 - Whether worker activity alone keeps the free Supabase project from pausing.
+
+## Fake invitations, 2026-12-28
+The first sync had put six fake emails in the review queue, five of them as interview invitations.
+
+- The new check was tried on all 15 waiting emails with the real Claude. It set aside all six and none of the nine others. That is one mailbox, so expect mistakes in both directions.
+- One of the six was caught only by two weak signs, a phone number and a sender Gmail could not confirm. A real small company could look the same, which is why the list stays visible and one click brings an email back.
+
+## Analytics, 2026-12-28
+- Checked by eye with 60 made-up jobs, in both themes. Real data has no applications yet, so rates and comparisons are not shown there.
+- Postings word the same gap in many ways. Fixed word lists in `packages/core/src/analytics.ts` put them together, and the page shows the original words.
 
 ## Interviews, 2026-12-28
 Two rounds with a made-up profile and real companies, prepared by the real Claude on the local copy.

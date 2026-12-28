@@ -95,6 +95,35 @@ describe("reading Gmail", () => {
     await decide(e.id, "undo");
     expect((await rounds())[0]).toMatchObject({ kind: "technical", status: "cancelled" });
   });
+  it("sets a fake invitation aside, where it changes nothing", async () => {
+    const fake = "You have been shortlisted for an opportunity at Acme. Schedule your interview now.";
+    const box = fakeGmail({ inbox: ["a", "b", "c"].map((id, i) => mail(id, { from_name: "HR Team", from_email: "noreply@talent-hub.example", subject: "Schedule your interview", text: fake, received_at: hours(5 - i) })) });
+    const r = await sync(box.gmail, () => ({ emails: [1, 2, 3].map((n) => said(n, "interview", fake, { company: "Acme" })) }));
+    expect(r.summary).toMatchObject({ changed: 0, review: 0, spam: 3 });
+    const [a, b] = await emails();
+    expect(a).toMatchObject({ status: "spam", spam_signs: ["It speaks for Acme but was sent from talent-hub.example", "The same email came 3 times"] });
+    expect([await stage(), (await owner.from("interviews").select("id")).data]).toEqual(["applied", []]);
+    expect((await decide(a.id, "confirm")).error?.message).toBe("wrong_order");
+    // One answer covers every copy, and the next one from that sender.
+    expect(await owner.rpc("mark_spam", { p_email: b.id, p_spam: false })).toMatchObject({ error: null, data: 3 });
+    expect((await emails()).map((e) => [e.status, e.owner_says])).toEqual(Array(3).fill(["review", "not_spam"]));
+    box.gmail.search = async () => ["18cd00000"];
+    const next = mail("d", { from_name: "HR Team", from_email: "noreply@talent-hub.example", subject: "Schedule your interview", text: fake });
+    expect((await sync({ ...box.gmail, header: async () => ({ ...next, message_id: "" }), read: async () => next }, () => ({ emails: [said(1, "interview", fake, { company: "Acme" })] }))).summary).toMatchObject({ review: 1, spam: 0 });
+    expect((await owner.rpc("mark_spam", { p_email: a.id, p_spam: true })).data).toBe(4);
+    for (const who of [worker, stranger, anon]) expect((await who.rpc("mark_spam", { p_email: a.id, p_spam: false })).error).not.toBeNull();
+  });
+  it("looks once at emails saved before the check existed", async () => {
+    const fake = "Your internship at Acme is confirmed. Membership fees: ₹692.";
+    const box = fakeGmail({ inbox: [mail("a", { from_email: "hr@bloom.example", text: fake }), mail("b", { from_email: "riya@acme.example", text: "Can we talk about your application?", received_at: hours(4) }), mail("c", { from_email: "x@gone.example", text: fake, received_at: hours(3) })] });
+    await sync(box.gmail, () => ({ emails: [said(1, "offer", "Your internship at Acme is confirmed."), said(2, "interview", "Can we talk about your application?"), said(3, "offer", "Your internship at Acme is confirmed.")] }));
+    await admin.from("emails").update({ status: "review", spam_signs: null, reasons: ["Old reason"] }).not("id", "is", null);
+    box.gmail.read = ((read) => async (id: string) => { if (id === "18cc00000") throw new Error("Gmail answered 404."); return read(id); })(box.gmail.read);
+    const again = await sync(box.gmail, () => ({ emails: [said(1, "offer", "Your internship at Acme is confirmed."), said(2, "interview", "Can we talk about your application?")] }));
+    expect(again).toMatchObject({ status: "succeeded", summary: { spam: 1 } });
+    expect((await emails()).map((e) => [e.status, e.spam_signs?.length ?? null])).toEqual([["spam", 1], ["review", 0], ["review", null]]);
+    expect((await emails())[0]!.reasons).toContain("Old reason");
+  });
   it("keeps a round that another email is also about, and takes out a job added from an invitation", async () => {
     const ask = "We would like to interview you soon.";
     await sync(fakeGmail({ inbox: [mail("a", { text: ask }), mail("b", { text: ask, received_at: hours(2) }), mail("c", { text: "Hooli would like to interview you soon.", from_name: "Hooli", received_at: hours(1) })] }).gmail, () => ({ emails: [said(1, "interview", ask), said(2, "interview", ask), said(3, "interview", "Hooli would like to interview you soon.", { application_id: null })] }));

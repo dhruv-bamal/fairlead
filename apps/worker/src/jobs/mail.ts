@@ -1,6 +1,6 @@
 import {
-  BLANK, checkDraft, composeMessage, gradeMail, hideCodes, jobsFor, mailClaim, noReply, normalText, privateTokens, worthReading, MAIL_KINDS,
-  type Dossier, type DraftContext, type Mail, type MailJob, type MailKind,
+  BLANK, checkDraft, composeMessage, gradeMail, hideCodes, jobInEmail, jobsFor, mailClaim, noReply, normalText, privateTokens, worthReading, MAIL_KINDS,
+  type Dossier, type DraftContext, type Mail, type MailClaim, type MailHeader, type MailJob, type MailKind, type SenderHistory,
 } from "@fairlead/core";
 import { z } from "zod";
 import { MODELS } from "../claude.ts";
@@ -40,7 +40,51 @@ const connected = async (ctx: JobContext) => {
   return gmail;
 };
 
-type Context = { synced_to: string | null; known: string[]; jobs: MailJob[]; approved: { id: string; to: string; subject: string; since: string }[] };
+type Earlier = { from: string; subject: string; says: "spam" | "not_spam" | null; confirms: { from_name: string; quote: string | null; summary: string } | null };
+type Context = { synced_to: string | null; known: string[]; earlier: Earlier[]; recheck: string[]; jobs: MailJob[]; approved: { id: string; to: string; subject: string; since: string }[] };
+
+/** What is already known about the senders, so an invitation from nowhere stands out. */
+function historyOf({ earlier, jobs }: Context, arriving: MailHeader[]): SenderHistory {
+  const said = (says: Earlier["says"]) => earlier.filter((e) => e.says === says).map((e) => e.from);
+  return {
+    applied: [...earlier.flatMap((e) => (e.confirms ? jobInEmail({ subject: e.subject, ...e.confirms }).company || [] : [])), ...jobs.filter((j) => !["discovered", "shortlisted", "preparing", "withdrawn"].includes(j.stage)).map((j) => j.company)],
+    mails: [...earlier.map((e) => ({ from: e.from, subject: e.subject })), ...arriving.map((m) => ({ from: m.from_email, subject: m.subject }))],
+    spam: said("spam"), fine: said("not_spam"),
+  };
+}
+
+/** Claude's reading of a few emails, in the same order. */
+async function sortMails(ctx: JobContext, mails: Mail[], jobs: MailJob[]): Promise<(MailClaim | undefined)[]> {
+  const run = await ctx.runClaude({
+    model: MODELS.mail, system: mailSystem, maxTurns: 4, schema: mailClaim, signal: ctx.signal, onQuota: ctx.onQuota,
+    prompt: `Sort these emails.\n\n${mails.map((m, n) => untrusted("email", {
+      n: n + 1, arrived: new Date(m.received_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+      from: `${m.from_name} <${m.from_email}>`, subject: m.subject, text: m.text.slice(0, TEXT), saved_jobs: jobsFor(m, jobs).map((j) => ({ id: j.id, company: j.company, title: j.title })),
+    })).join("\n\n")}`,
+  });
+  ctx.usage.push(run.usage);
+  const claims = mailClaim.parse(run.output).emails;
+  return mails.map((_, n) => claims.find((c) => c.n === n + 1));
+}
+const readMail = async (gmail: Gmail, id: string): Promise<Mail> => { const m = await gmail.read(id); return { ...m, text: hideCodes(m.text) }; };
+
+/** Looks again at emails saved before the spam check existed. It can only move one aside. */
+async function recheckSpam(ctx: JobContext, gmail: Gmail, context: Context, history: SenderHistory): Promise<number> {
+  let moved = 0;
+  for (let i = 0; i < context.recheck.length; i += BATCH) {
+    if (ctx.signal.aborted) throw new Error("Stopped.");
+    // One that was deleted from Gmail since is left as it is.
+    const mails = (await pool(context.recheck.slice(i, i + BATCH), 4, (id) => readMail(gmail, id).catch((e) => { if (e instanceof GmailSignInError) throw e; return null; }))).filter((m) => m !== null);
+    if (!mails.length) continue;
+    const claims = await sortMails(ctx, mails, context.jobs);
+    for (const [n, m] of mails.entries()) {
+      const { spam = false, spam_signs = [] } = gradeMail(claims[n], m, context.jobs, history);
+      if (await call<boolean>(ctx.db, "record_spam_check", { p_job: ctx.jobId, p_gmail_id: m.id, p_signs: spam_signs, p_spam: spam })) moved++;
+    }
+  }
+  if (moved) ctx.emit("found", `${moved} older ${moved === 1 ? "email" : "emails"} moved to likely spam`);
+  return moved;
+}
 
 /** Reads new emails and records the ones about jobs. The full text stays on this Mac, apart from what Claude needs to sort it. */
 export async function syncMail(ctx: JobContext) {
@@ -61,33 +105,28 @@ export async function syncMail(ctx: JobContext) {
   const now = wanted.slice(0, MAX_READ);
   ctx.emit("stage", `${ids.length} new ${ids.length === 1 ? "email" : "emails"}, ${wanted.length} may be about a job`);
 
-  const count = { changed: 0, review: 0 };
+  const history = historyOf(context, wanted);
+  const count = { changed: 0, review: 0, spam: 0 };
   // Saved after each batch, so a usage limit in the middle loses nothing.
   for (let i = 0; i < now.length; i += BATCH) {
     if (ctx.signal.aborted) throw new Error("Stopped.");
-    const mails = await pool(now.slice(i, i + BATCH), 4, async (h): Promise<Mail> => { const m = await gmail.read(h.id); return { ...m, text: hideCodes(m.text) }; });
-    const run = await ctx.runClaude({
-      model: MODELS.mail, system: mailSystem, maxTurns: 4, schema: mailClaim, signal: ctx.signal, onQuota: ctx.onQuota,
-      prompt: `Sort these emails.\n\n${mails.map((m, n) => untrusted("email", {
-        n: n + 1, arrived: new Date(m.received_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" }),
-        from: `${m.from_name} <${m.from_email}>`, subject: m.subject, text: m.text.slice(0, TEXT), saved_jobs: jobsFor(m, context.jobs).map((j) => ({ id: j.id, company: j.company, title: j.title })),
-      })).join("\n\n")}`,
-    });
-    ctx.usage.push(run.usage);
-    const claims = mailClaim.parse(run.output).emails;
+    const mails = await pool(now.slice(i, i + BATCH), 4, (h) => readMail(gmail, h.id));
+    const claims = await sortMails(ctx, mails, context.jobs);
     for (const [n, m] of mails.entries()) {
-      const row = gradeMail(claims.find((c) => c.n === n + 1), m, context.jobs);
+      const row = gradeMail(claims[n], m, context.jobs, history);
       const outcome = await call<string>(ctx.db, "record_email", { p_job: ctx.jobId, p: row });
       if (outcome === "done") count.changed++;
       if (outcome === "review") count.review++;
+      if (outcome === "spam") count.spam++;
       const company = context.jobs.find((j) => j.id === row.application_id)?.company;
       if (outcome === "done" || outcome === "review") ctx.emit("found", `${MAIL_KINDS[row.kind as MailKind]}${company ? `, ${company}` : ""}${outcome === "review" ? ": needs your review" : ""}`);
     }
     await call(ctx.db, "finish_sync", { p_job: ctx.jobId, p_synced_to: mails.at(-1)!.received_at });
   }
+  if (context.recheck.length) count.spam += await recheckSpam(ctx, gmail, context, history);
   const waiting = wanted.length - now.length;
   if (!waiting) await call(ctx.db, "finish_sync", { p_job: ctx.jobId, p_synced_to: new Date(started).toISOString() });
-  ctx.emit("stage", `${count.changed} recorded, ${count.review} for you to review${waiting ? `. ${waiting} more are waiting, so sync again` : ""}`);
+  ctx.emit("stage", `${count.changed} recorded, ${count.review} for you to review${count.spam ? `, ${count.spam} likely spam` : ""}${waiting ? `. ${waiting} more are waiting, so sync again` : ""}`);
   return { emails: ids.length, read: now.length, ...count, sent, waiting };
 }
 

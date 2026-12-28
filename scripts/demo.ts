@@ -72,6 +72,7 @@ const inbox = [
   email(1, "Setu Robotics Hiring", "no-reply@ashbyhq.com", "Your online test for Setu Robotics", `Thank you for your interest in the Forward Deployed Engineer, Graduate role. Please complete the online test ${TEST_BY}.`),
   email(2, "Rohit Bansal", "rohit@kiran-systems.example", "Backend Engineering Intern: a short call", `Hi Asha, we liked your application. Can we have a 30 minute technical call ${CALL_ON}?`),
   email(3, "Careers", "careers@vayu-energy.example", "Your application to Vayu Energy", "Thank you for applying to Vayu Energy. We will write to you within two weeks."),
+  email(4, "Riya, HR Team", "noreply@hiring.talent-hub.example", "Schedule your interview now", "You have been shortlisted for an opportunity at Globex. Pay the refundable registration fee of ₹499 to book your interview."),
 ];
 const demoEmails = (prompt: string) => {
   const id = (company: string) => prompt.match(new RegExp(`"id": "([0-9a-f-]{36})",\\s+"company": "${company}"`))?.[1] ?? null;
@@ -79,6 +80,7 @@ const demoEmails = (prompt: string) => {
     { n: 1, kind: "assessment", application_id: id("Setu Robotics"), summary: "Setu Robotics asks you to finish an online test.", quote: `Please complete the online test ${TEST_BY}.`, clear: true, event: { date: day(2), words: TEST_BY } },
     { n: 2, kind: "interview", application_id: id("Kiran Systems"), summary: "Rohit Bansal proposes a 30 minute technical call.", quote: `Can we have a 30 minute technical call ${CALL_ON}?`, clear: true, round: "technical", event: { date: day(3), words: CALL_ON } },
     { n: 3, kind: "confirmation", application_id: null, summary: "Vayu Energy received your application.", quote: "Thank you for applying to Vayu Energy.", clear: true },
+    { n: 4, kind: "interview", application_id: null, summary: "An interview for Globex that asks for a fee.", quote: "You have been shortlisted for an opportunity at Globex.", clear: true, company: "Globex" },
   ] };
 };
 const runClaude: RunClaude = async (o) => {

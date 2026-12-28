@@ -29,6 +29,7 @@ These rules are enforced in the database and covered by `tests/db/access.test.ts
 | A fake email changes an application | An automatic change needs Gmail's own sender check, a known address, one matching job, wording that code recognises and a forward move. Interviews and offers always wait for you. Every change can be undone |
 | An uploaded resume leaks or carries a script | Private storage that only the owner can read, PDF and Word only, 5 MB limit, first bytes checked, always sent as a download |
 | Claude passes off its own questions as real ones | Interview reports need a public source. A quote is shown only when its exact words were seen there; the rest are marked as not read on the page. Everything Claude writes itself is stored and labelled as practice |
+| A fake invitation asks for money or details | A check sets it aside, names the signs and never turns it into an interview. It can miss some, so nothing in the app ever pays, replies or shares details by itself |
 | Your interview notes reach the web | Notes, round names and results go only to the run without web access |
 | A saved document leaks or carries a script | Private storage that only the owner can read, five file types, 10 MB limit, first bytes checked, always sent as a download |
 | Script injection or framing | Per-request nonce policy, HTTPS-only links enforced in the database, no framing |

@@ -3,6 +3,8 @@ import { companyKey } from "./dedupe.ts";
 import type { Stage } from "./domain.ts";
 import { normalText } from "./evidence.ts";
 import { timeIn } from "./interview.ts";
+import { domainOf, HIRING_SENDERS, linkTo, under } from "./senders.ts";
+import { NO_HISTORY, spamCheck, type SenderHistory } from "./spam.ts";
 
 export const MAIL_KINDS = {
   confirmation: "Application received", reply: "Reply", rejection: "Rejection",
@@ -14,34 +16,8 @@ export type MailHeader = { id: string; thread: string; from_name: string; from_e
 export type Mail = MailHeader & { text: string };
 export type MailJob = { id: string; title: string; company: string; website: string | null; stage: Stage; people: string[]; wrote_to: string[] };
 
-/** Services that send hiring emails for many companies. */
-const HIRING_SENDERS = ["greenhouse.io", "greenhouse-mail.io", "lever.co", "ashbyhq.com", "smartrecruiters.com", "workable.com", "workablemail.com", "myworkday.com", "myworkdayjobs.com", "icims.com", "keka.com", "kekamail.com", "darwinbox.in", "darwinbox.com", "zohorecruit.com", "zohorecruitmail.com", "zohorecruit.in", "freshteam.com", "recruitee.com", "teamtailor-mail.com", "teamtailor.com", "breezy.hr", "bamboohr.com", "rippling.com", "gem.com", "hackerrank.com", "hackerrankforwork.com", "hackerearth.com", "codesignal.com", "mettl.com", "hirevue.com", "testgorilla.com", "instahyre.com", "cutshort.io", "wellfound.com"];
-/** A company page on one of these does not make every email from it a company email. */
-const SHARED = ["linkedin.com", "github.com", "github.io", "notion.site", "google.com", "gmail.com", "ycombinator.com", "wellfound.com", "medium.com", "naukri.com", "internshala.com"];
-
 /** Addresses that do not take an answer. */
 export const noReply = (email: string) => /(?:^|[._+-])(?:no|do-?not|donot)[._-]?reply/i.test(email);
-
-const domainOf = (email: string) => email.split("@")[1]?.toLowerCase() ?? "";
-const under = (domain: string, parent: string) => !!parent && (domain === parent || domain.endsWith(`.${parent}`));
-const siteOf = (website: string | null) => {
-  try {
-    const host = website ? new URL(website).hostname.replace(/^www\./, "").toLowerCase() : "";
-    return SHARED.some((s) => under(host, s)) ? "" : host;
-  } catch {
-    return "";
-  }
-};
-const words = (s: string) => ` ${s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim()} `;
-/** Company names change, as in "Wayground (formerly Quizizz)", so each name counts. */
-const partsOf = (company: string) => company.split(/\(|\)|\bformerly\b|\/|,/i);
-const namesOf = (company: string) => partsOf(company).map((n) => companyKey(n.trim())).filter((n) => n.length > 2);
-const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-/** "kiran-systems.in" for Kiran Systems. Anyone can buy such a name, so it only suggests a job. */
-const namedAddress = (domain: string, company: string) => {
-  const labels = domain.split(".").slice(0, -1).map(letters);
-  return [...namesOf(company), ...partsOf(company)].map(letters).some((n) => n.length > 2 && labels.includes(n));
-};
 
 /** "Asha Rao <asha@x.example>" and its variations. */
 export function parseSender(raw: string): { from_name: string; from_email: string } {
@@ -65,19 +41,6 @@ const PRIVATE = /\b(otp|one[- ]time (?:password|code|pin)|verification code|secu
 export const hideCodes = (text: string) => text.replace(/\b(password|passcode|pin|otp|(?:access|login|security|verification|invite) code)(\s*(?:is|:|-|=)\s*|\s+)(?=\S*[\d@#$%!])\S+/gi, "$1 [removed]");
 const ALERTS = /\b(job alerts?|jobs? (?:for you|matching|near you|you may|you might|in your)|new jobs|(?:new|more|similar|recommended|latest|top) (?:jobs|internships|openings|roles)|\d+\+? (?:new )?(?:jobs|internships|openings)|recommended for you|newsletter|webinar|weekly digest|is hiring|are hiring|apply now|last (?:day|chance) to apply)\b/i;
 const HIRING = /\b(your application|your candidature|your profile|application (?:was |has been |is )?(?:received|submitted|sent|update|status)|thank(?:s| you) for (?:applying|your (?:application|interest))|applied (?:for|to)|interview|assessment|coding (?:test|challenge|round)|online test|take[- ]home|assignment|shortlisted|next (?:step|round)s?|hiring (?:team|manager|process)|recruit(?:er|ment|ing)|talent (?:team|acquisition)|offer letter|not (?:be )?moving forward|other candidates)\b/i;
-
-type Link = "person" | "domain" | "service" | "name";
-/** How an email is tied to a saved job, strongest first. */
-function linkTo(m: { from_email: string; from_name: string; subject: string; text: string }, job: MailJob): Link | null {
-  const domain = domainOf(m.from_email);
-  if (job.people.includes(m.from_email)) return "person";
-  if (under(domain, siteOf(job.website))) return "domain";
-  const service = HIRING_SENDERS.some((s) => under(domain, s));
-  if (!service && namedAddress(domain, job.company)) return "name";
-  const inText = words(`${m.from_name}\n${m.subject}\n${m.text}`);
-  if (!namesOf(job.company).some((n) => inText.includes(` ${n} `))) return null;
-  return service ? "service" : "name";
-}
 
 /** Decides from the sender, subject and preview alone. Everything else in the mailbox is left unread. */
 export function worthReading(m: MailHeader, jobs: MailJob[]): boolean {
@@ -105,6 +68,8 @@ export const mailClaim = z.object({
     clear: z.boolean().describe("False when a careful person could read it another way"),
     round: z.enum(["technical", "hr", "unknown"]).nullish().describe("Only for an interview"),
     event: z.object({ date: z.string().max(20).describe("YYYY-MM-DD"), words: z.string().trim().max(160).describe("The exact words that give the date and time") }).nullish().describe("The date of the interview, or the last date for the assessment"),
+    company: z.string().trim().max(120).nullish().describe("The company that would hire, as the email names it"),
+    doubt: z.object({ why: z.enum(["money", "posing", "mass", "course"]), words: z.string().trim().max(200).describe("The exact words that show it") }).nullish().describe("Only when the email shows a sign of spam"),
   })).max(20),
 });
 export type MailClaim = z.infer<typeof mailClaim>["emails"][number];
@@ -167,10 +132,11 @@ export type MailRow = {
   gmail_id: string; thread_id: string; received_at: string; kind: MailKind | "other"; clear: boolean;
   from_name?: string; from_email?: string; subject?: string; summary?: string; quote?: string | null;
   application_id?: string | null; proposed_stage?: Stage | null; event_on?: string | null; event_words?: string | null; event_time?: string | null; reasons?: string[];
+  spam?: boolean; spam_signs?: string[];
 };
 
 /** Turns Claude's reading into a row. Anything code cannot confirm becomes a reason for you to look. */
-export function gradeMail(claim: MailClaim | undefined, m: Mail, jobs: MailJob[]): MailRow {
+export function gradeMail(claim: MailClaim | undefined, m: Mail, jobs: MailJob[], history: SenderHistory = NO_HISTORY): MailRow {
   const base = { gmail_id: m.id, thread_id: m.thread, received_at: m.received_at };
   if (claim?.kind === "other") return { ...base, kind: "other", clear: false };
   const kind: MailKind = claim?.kind ?? "reply";
@@ -181,6 +147,8 @@ export function gradeMail(claim: MailClaim | undefined, m: Mail, jobs: MailJob[]
 
   const linked = jobs.flatMap((job) => { const how = linkTo(m, job); return how ? [{ job, how }] : []; });
   const pick = linked.find((l) => l.job.id === claim?.application_id) ?? (linked.length === 1 ? linked[0] : undefined);
+  const { spam, signs } = spamCheck(claim, m, jobs, history);
+  reasons.push(...signs);
   if (!claim) reasons.push("Claude gave no answer for this email");
   if (!pick) reasons.push(linked.length ? "It could be about more than one saved job" : "No saved job matches this email");
   else {
@@ -210,7 +178,7 @@ export function gradeMail(claim: MailClaim | undefined, m: Mail, jobs: MailJob[]
   return {
     ...base, kind, clear: reasons.length === 0, from_name: m.from_name, from_email: m.from_email, subject: m.subject.slice(0, 300),
     summary: claim?.summary.slice(0, 400) || MAIL_KINDS[kind], quote: quoted ? quote : null, application_id: pick?.job.id ?? null,
-    proposed_stage: forward ? target : null, event_on: dated ? claim!.event!.date : null, event_words: heard ? said : null, event_time: dated ? timeIn(said) : null, reasons,
+    proposed_stage: forward ? target : null, event_on: dated ? claim!.event!.date : null, event_words: heard ? said : null, event_time: dated ? timeIn(said) : null, reasons: [...new Set(reasons)], spam, spam_signs: signs,
   };
 }
 

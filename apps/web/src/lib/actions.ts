@@ -320,6 +320,17 @@ export async function decideEmail(id: string, action: "confirm" | "dismiss" | "u
   return { ok: true };
 }
 
+/** Your own answer about an email and every copy of it. Later emails from the same sender follow it. */
+export async function markSpam(id: string, spam: boolean): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = z.object({ p_email: z.uuid(), p_spam: z.boolean() }).safeParse({ p_email: id, p_spam: spam });
+  if (!parsed.success) return fail("That change is not valid.");
+  const { error } = await db.rpc("mark_spam", parsed.data);
+  if (error) return fail(error.message === "unknown_email" ? "This email was already handled. Reload the page." : "The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
 const emailJob = z.object({ company: z.string().trim().min(2, "Enter the company.").max(120), title: z.string().trim().min(2, "Enter the role.").max(200) });
 /** For an application you made somewhere else. Saves the job and records the email on it. */
 export async function addEmailJob(id: string, job: z.input<typeof emailJob>, stage: Stage | null): Promise<Result> {

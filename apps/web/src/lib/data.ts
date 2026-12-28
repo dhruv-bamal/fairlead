@@ -1,5 +1,6 @@
 import "server-only";
-import { recommendResume, type ContactKind, type DocumentKind, type Dossier, type Evidence, type Flag, type MailKind, type Preparation, type Purpose, type ResumeContent, type ResumeDetail, type ResumeInfo, type RoundKind, type RoundResult, type Stage } from "@fairlead/core";
+import { analyse, recommendResume, type ContactKind, type DocumentKind, type Dossier, type Evidence, type Flag, type MailKind, type HistoryJob, type Preparation, type Purpose, type ResumeContent, type ResumeDetail, type ResumeInfo, type RoleFamily, type RoundKind, type RoundResult, type Stage } from "@fairlead/core";
+import { cache } from "react";
 import { requireOwner } from "./auth";
 
 type Part = { score: number; max: number; why: string };
@@ -73,7 +74,9 @@ export type AgentJob = { id: string; kind: string; status: string; requested_at:
 export type AgentEvent = { id: number; job_id: string; kind: string; message: string; url: string | null; created_at: string };
 export type Worker = { last_seen_at: string; claude_ready: boolean; detail: string | null; version: string; quota: Record<string, unknown> | null } | null;
 
-export async function getJobs(): Promise<Job[]> {
+/** Shared within one page load, because analytics counts from the same jobs. */
+export const getJobs = cache(loadJobs);
+async function loadJobs(): Promise<Job[]> {
   const db = await requireOwner();
   const [{ data, error }, { data: resumes }, { data: profile }, { data: runs }] = await Promise.all([db
     .from("opportunities")
@@ -264,15 +267,52 @@ export async function getMailState(): Promise<{ state: MailState; review: number
   return { state: data as MailState, review: count ?? 0 };
 }
 
+/** Counted from the saved history each time, so nothing can drift from what really happened. */
+export async function getAnalytics() {
+  const db = await requireOwner();
+  /** The API returns at most 1000 rows at a time. */
+  const moves = async () => {
+    const rows: { application_id: string; to_stage: Stage; created_at: string }[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await db.from("application_events").select("application_id, to_stage, created_at").eq("kind", "stage").order("id").range(from, from + 999);
+      if (error) throw new Error(error.message);
+      rows.push(...(data as typeof rows));
+      if (data.length < 1000) return rows;
+    }
+  };
+  const [jobs, events, { data: mails, error: e1 }, { count, error: e2 }, { data: sent, error: e3 }, { data: plans, error: e4 }, { data: resumes, error: e5 }] = await Promise.all([
+    getJobs(), moves(),
+    db.from("emails").select("application_id, to_stage, received_at").eq("status", "done").not("to_stage", "is", null).limit(1000),
+    db.from("emails").select("id", { count: "exact", head: true }).eq("status", "review"),
+    db.from("outreach").select("application_id").in("status", ["sent", "replied", "no_reply"]).neq("purpose", "reply").limit(1000),
+    db.from("strategies").select("application_id").limit(1000),
+    db.from("resumes").select("id, kind").limit(1000),
+  ]);
+  const failed = e1 ?? e2 ?? e3 ?? e4 ?? e5;
+  if (failed) throw new Error(failed.message);
+  // An answer counts from the day it arrived, not the day you confirmed it here.
+  const arrived = new Map(mails!.map((m) => [`${m.application_id} ${m.to_stage}`, m.received_at as string]));
+  const own = Map.groupBy(events, (e) => e.application_id);
+  const messaged = new Set(sent!.map((m) => m.application_id)), planned = new Set(plans!.map((p) => p.application_id));
+  const kinds = new Map(resumes!.map((r) => [r.id, r.kind as HistoryJob["resume"]]));
+  const history = jobs.map(({ application: a, ...j }): HistoryJob => ({
+    company: j.company.name, title: j.title, role: j.role_family as RoleFamily, stage: a.stage as Stage, found_at: j.discovered_at, applied_at: a.applied_at, score: j.match?.score ?? null, missing: j.match?.detail.missing_skills ?? null,
+    moves: (own.get(a.id) ?? []).map((e) => ({ to: e.to_stage, at: arrived.get(`${a.id} ${e.to_stage}`) ?? e.created_at })),
+    resume: a.resume_id ? kinds.get(a.resume_id) ?? null : null, messaged: messaged.has(a.id), planned: planned.has(a.id),
+  }));
+  const open = jobs.filter((j) => ["discovered", "shortlisted", "preparing"].includes(j.application.stage) && j.vacancy !== "closed");
+  return analyse(history, Date.now(), { emails: count ?? 0, open: open.length, strong: open.filter((j) => (j.match?.score ?? 0) >= 75).length });
+}
+
 export type InboxEmail = {
   id: string; thread_id: string | null; received_at: string; kind: MailKind; from_name: string; from_email: string; subject: string; summary: string; quote: string | null; application_id: string | null;
-  proposed_stage: Stage | null; event_on: string | null; event_time: string | null; event_words: string | null; reasons: string[]; status: "review" | "done" | "dismissed"; added_job: boolean; decided_by: "worker" | "owner" | null; from_stage: Stage | null; to_stage: Stage | null;
+  proposed_stage: Stage | null; event_on: string | null; event_time: string | null; event_words: string | null; reasons: string[]; status: "review" | "done" | "dismissed" | "spam"; spam_signs: string[] | null; added_job: boolean; decided_by: "worker" | "owner" | null; from_stage: Stage | null; to_stage: Stage | null;
   reply: Run & { drafted: boolean };
 };
 export async function getInbox() {
   const db = await requireOwner();
   const [{ data, error }, { data: applications }, { data: runs }, replies] = await Promise.all([
-    db.from("emails").select("id, thread_id, received_at, kind, from_name, from_email, subject, summary, quote, application_id, proposed_stage, event_on, event_time, event_words, reasons, status, added_job, decided_by, from_stage, to_stage, outreach(status)")
+    db.from("emails").select("id, thread_id, received_at, kind, from_name, from_email, subject, summary, quote, application_id, proposed_stage, event_on, event_time, event_words, reasons, status, spam_signs, added_job, decided_by, from_stage, to_stage, outreach(status)")
       .neq("status", "ignored").order("received_at", { ascending: false }).limit(300),
     db.from("applications").select("id, opportunity:opportunities!inner(id, title, company:companies!inner(name))").limit(1000),
     db.from("agent_jobs").select("status, error").in("kind", ["mail", "daily"]).order("requested_at", { ascending: false }).limit(3),

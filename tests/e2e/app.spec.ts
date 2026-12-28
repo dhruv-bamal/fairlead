@@ -15,7 +15,7 @@ const signInOnPage = async (page: Page) => {
 };
 
 test("signed-out visitors reach nothing", async ({ page, request }) => {
-  for (const path of ["/", "/jobs", "/board", "/inbox", "/outreach", "/interviews", "/resumes", "/profile", "/settings"]) {
+  for (const path of ["/", "/jobs", "/board", "/inbox", "/outreach", "/interviews", "/analytics", "/resumes", "/profile", "/settings"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/login$/);
   }
@@ -237,6 +237,34 @@ test.describe("signed in", () => {
     await expect(panel.getByRole("article", { name: "Email to Dev Mehta" }).getByText("Hi Dev,")).toBeVisible();
     await panel.getByRole("article", { name: "Email to Dev Mehta" }).getByRole("button", { name: "Approve" }).click();
     await expect(panel.getByText("Message to Dev Mehta approved")).toBeVisible();
+  });
+
+  test("keeps a fake invitation apart from real ones, until you say otherwise", async ({ page }) => {
+    await page.goto("/inbox");
+    const fake = page.getByRole("article", { name: "Likely spam from Riya, HR Team" });
+    await expect(fake).toContainText("It asks you to pay");
+    await expect(page.getByRole("heading", { name: "Needs your review 2" })).toBeVisible();
+    await fake.getByRole("button", { name: "Not spam" }).click();
+    await expect(page.getByRole("heading", { name: "Needs your review 3" })).toBeVisible();
+    await page.getByRole("article", { name: "Interview invitation from Riya, HR Team" }).getByRole("button", { name: "Spam", exact: true }).click();
+    await expect(fake).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Needs your review 2" })).toBeVisible();
+  });
+
+  test("counts from saved history, and draws no conclusion from a few cases", async ({ page }) => {
+    await page.getByRole("link", { name: "See analytics" }).click();
+    await expect(page).toHaveURL(/\/analytics$/);
+    const totals = page.getByRole("region", { name: "Totals" });
+    await expect(totals).toContainText(/Found\d+/);
+    await expect(page.getByText("too few for a percentage").first()).toBeVisible();
+    await expect(page.getByText(/Too early to compare/).first()).toBeVisible();
+    await expect(page.locator("main, body").first()).not.toContainText(/NaN|Infinity|undefined/);
+    await page.getByText("Show as a table").click();
+    await expect(page.getByRole("columnheader", { name: "Week of" })).toBeVisible();
+    const bar = page.getByRole("figure", { name: "Found each week" }).locator(".group").last();
+    await bar.hover();
+    await expect(bar.getByRole("tooltip")).toBeVisible();
+    await page.screenshot({ path: "test-results/analytics.png", fullPage: true });
   });
 
   test("reviews an email, undoes an automatic change and drafts a reply", async ({ page }) => {

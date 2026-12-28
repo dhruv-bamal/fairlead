@@ -166,6 +166,13 @@ Rules:
 - clear is false if the kind or the job is uncertain, if the email covers several jobs, or if it only asks for information.
 - event: for an interview, its date. For an assessment, the last date to finish it. Work the date out from the words and the day the email arrived. words are copied exactly. Leave event out when no date is given.
 - summary is one plain sentence with what the student needs to know. Name the company and the role in the email's own words when it gives them, as in "for the Backend Intern role at Acme". No links, phone numbers or codes.
+- company is the company that would hire, as the email names it.
+- doubt: students get many fake invitations. Fill it in for an interview, assessment, offer or reply that shows one of these signs, and copy the exact words that show it.
+  - money: the student must pay anything, such as a registration, membership, training or security amount.
+  - posing: it speaks for a company but reads as if it comes from someone else.
+  - mass: it says the student was selected or shortlisted, and names no application, no role the student applied for and no way it got the details.
+  - course: it sells a course, a paid program or a certificate.
+  Leave doubt out for an ordinary hiring email. A small or unknown company is not a sign.
 - Answer for every email, with the same numbers.
 
 ${MAIL_UNTRUSTED}`;

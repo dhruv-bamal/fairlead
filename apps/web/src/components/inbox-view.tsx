@@ -3,7 +3,7 @@ import { jobInEmail, MAIL_KINDS, noReply, STAGE_IDS, stageLabel, titleKey, type 
 import { ExternalLink, LoaderCircle, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { addEmailJob, decideEmail, requestJob } from "@/lib/actions";
+import { addEmailJob, decideEmail, markSpam, requestJob } from "@/lib/actions";
 import type { Inbox, InboxEmail } from "@/lib/data";
 import { clockLabel, dayLabel, stamp } from "@/lib/format";
 import { threadUrl, useGmail } from "./gmail";
@@ -18,7 +18,9 @@ export function InboxView({ inbox }: { inbox: Inbox }) {
   const state = useGmail();
   const [pending, act] = useAct();
   const review = emails.filter((e) => e.status === "review");
-  const rest = emails.filter((e) => e.status !== "review");
+  const rest = emails.filter((e) => e.status === "done" || e.status === "dismissed");
+  // Copies of one email are shown once.
+  const spam = [...Map.groupBy(emails.filter((e) => e.status === "spam"), (e) => `${e.from_email}\n${e.subject}`).values()];
   const sync = (
     <>
       {state?.last_sync_at && <span className="text-xs text-muted">Last read {stamp(state.last_sync_at)}</span>}
@@ -42,6 +44,11 @@ export function InboxView({ inbox }: { inbox: Inbox }) {
             <ul className="space-y-3">{review.map((e) => <li key={e.id}><Review email={e} jobs={jobs} act={act} pending={pending} /></li>)}</ul></section>
         )}
         {state?.connected && review.length === 0 && <Empty title={state.last_sync_at ? "Nothing needs your review" : "No email has been read yet"}>Emails about your applications appear here. Clear ones update the job by themselves, and you can undo that.</Empty>}
+        {spam.length > 0 && (
+          <section aria-labelledby="spam"><h2 id="spam" className="font-semibold">Likely spam <span className="font-normal text-muted">{spam.length}</span></h2>
+            <p className="mt-1 text-xs text-muted">These change nothing and are left out of reminders. The check can be wrong, so look here now and then.</p>
+            <ul className="mt-1 divide-y divide-line">{spam.map((copies) => <li key={copies[0]!.id}><Spam copies={copies} act={act} pending={pending} /></li>)}</ul></section>
+        )}
         {rest.length > 0 && (
           <section><h2 className="mb-1 font-semibold">Recorded</h2>
             <ul className="divide-y divide-line">{rest.map((e) => <li key={e.id}><Recorded email={e} jobs={jobs} act={act} pending={pending} /></li>)}</ul></section>
@@ -92,9 +99,25 @@ function Review({ email: e, jobs, act, pending }: { email: InboxEmail; jobs: Job
           <Button type="submit" tone="primary" disabled={pending}>{adding ? "Add job" : "Confirm"}</Button>
           <Button disabled={pending} onClick={() => setAdding(!adding)}>{adding ? "Choose a saved job" : "Add as a new job"}</Button>
           <Button disabled={pending} onClick={() => act(() => decideEmail(e.id, "dismiss", null, null))}>Dismiss</Button>
+          <Button disabled={pending} onClick={() => act(() => markSpam(e.id, true), "Moved to likely spam")}>Spam</Button>
           <OpenEmail email={e} />
         </div>
       </form>
+    </article>
+  );
+}
+
+function Spam({ copies, act, pending }: { copies: InboxEmail[]; act: Act; pending: boolean }) {
+  const e = copies[0]!;
+  return (
+    <article aria-label={`Likely spam from ${sender(e)}`} className="py-3.5">
+      <Head email={e} />
+      <p className="mt-1 text-xs text-muted [overflow-wrap:anywhere]">{e.subject}{e.from_name && ` (${e.from_email})`}{copies.length > 1 && `, ${copies.length} copies`}</p>
+      <ul aria-label="Why this looks like spam" className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-warn">{(e.spam_signs?.length ? e.spam_signs : ["You marked this sender as spam"]).map((s) => <li key={s}>{s}</li>)}</ul>
+      <div className="mt-2 -ml-2.5 flex flex-wrap items-center gap-1">
+        <Button tone="ghost" disabled={pending} onClick={() => act(() => markSpam(e.id, false), "Moved to your review list")}>Not spam</Button>
+        <OpenEmail email={e} />
+      </div>
     </article>
   );
 }
