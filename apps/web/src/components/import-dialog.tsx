@@ -3,7 +3,7 @@ import type { Job } from "@/lib/data";
 import { Dialog } from "radix-ui";
 import { useState, useTransition } from "react";
 import { requestJob } from "@/lib/actions";
-import { Button } from "./ui";
+import { Button, submits } from "./ui";
 
 /** With a job, the posting completes that job instead of adding a new one. */
 export function ImportDialog({ open, onOpenChange, job }: { open: boolean; onOpenChange: (open: boolean) => void; job?: Job }) {
@@ -25,7 +25,7 @@ export function ImportDialog({ open, onOpenChange, job }: { open: boolean; onOpe
         <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[min(36rem,calc(100vw-2rem))] -translate-1/2 rounded-lg border border-line bg-panel p-5 shadow-xl">
           <Dialog.Title className="font-semibold">{job ? `Paste the posting for ${job.title}` : "Paste a job"}</Dialog.Title>
           <Dialog.Description className="mt-1 text-xs text-muted">Use this for LinkedIn, Wellfound or any post you found yourself. Claude reads only what you paste and does not open the page.</Dialog.Description>
-          <form action={submit} className="mt-4 space-y-3">
+          <form onSubmit={submits(submit)} className="mt-4 space-y-3">
             <label className="block space-y-1.5"><span>Link</span><input name="url" type="url" pattern="https://.*" title="A link that starts with https://" required className="field" placeholder="https://" /></label>
             <label className="block space-y-1.5"><span>Posting text</span><textarea name="text" required maxLength={15000} rows={10} className="field resize-y" /></label>
             <p role="alert" className="min-h-4 text-xs text-bad">{error}</p>

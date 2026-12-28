@@ -10,7 +10,7 @@ import { stamp } from "@/lib/format";
 import { browserDb } from "@/lib/supabase-browser";
 import { ResumeLinks } from "./resume-links";
 import { ResumeSheet } from "./resume-sheet";
-import { Button, Empty, Page, Tag } from "./ui";
+import { Button, Empty, Page, submits, Tag } from "./ui";
 
 const KIND = { role: "For a role", job: "For a job", upload: "Uploaded" } as const;
 const AUTHOR = { claude: "Tailored by Claude", owner: "Edited by you", profile: "Copied from your profile" } as const;
@@ -100,7 +100,7 @@ function UploadDialog({ open, onClose }: { open: boolean; onClose: () => void })
         <Dialog.Content className="fixed top-1/2 left-1/2 z-40 w-[min(30rem,92vw)] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-panel p-6 shadow-xl">
           <Dialog.Title className="text-lg font-semibold">Upload a resume</Dialog.Title>
           <Dialog.Description className="mt-1 text-muted">PDF or Word, up to 5 MB. Use the same name again to add a new version.</Dialog.Description>
-          <form action={submit} className="mt-4 space-y-4">
+          <form onSubmit={submits(submit)} className="mt-4 space-y-4">
             <label className="block space-y-1.5"><span className="text-muted">File</span><input name="file" type="file" required accept=".pdf,.docx" className="field" /></label>
             <label className="block space-y-1.5"><span className="text-muted">Name</span><input name="title" required maxLength={200} placeholder="Backend CV" className="field" /></label>
             <label className="block space-y-1.5"><span className="text-muted">Best for</span>

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { companyKey } from "./dedupe.ts";
 import type { Stage } from "./domain.ts";
 import { normalText } from "./evidence.ts";
+import { timeIn } from "./interview.ts";
 
 export const MAIL_KINDS = {
   confirmation: "Application received", reply: "Reply", rejection: "Rejection",
@@ -165,7 +166,7 @@ export function jobInEmail(e: { subject: string; from_name: string; quote: strin
 export type MailRow = {
   gmail_id: string; thread_id: string; received_at: string; kind: MailKind | "other"; clear: boolean;
   from_name?: string; from_email?: string; subject?: string; summary?: string; quote?: string | null;
-  application_id?: string | null; proposed_stage?: Stage | null; event_on?: string | null; event_words?: string | null; reasons?: string[];
+  application_id?: string | null; proposed_stage?: Stage | null; event_on?: string | null; event_words?: string | null; event_time?: string | null; reasons?: string[];
 };
 
 /** Turns Claude's reading into a row. Anything code cannot confirm becomes a reason for you to look. */
@@ -209,7 +210,7 @@ export function gradeMail(claim: MailClaim | undefined, m: Mail, jobs: MailJob[]
   return {
     ...base, kind, clear: reasons.length === 0, from_name: m.from_name, from_email: m.from_email, subject: m.subject.slice(0, 300),
     summary: claim?.summary.slice(0, 400) || MAIL_KINDS[kind], quote: quoted ? quote : null, application_id: pick?.job.id ?? null,
-    proposed_stage: forward ? target : null, event_on: dated ? claim!.event!.date : null, event_words: heard ? said : null, reasons,
+    proposed_stage: forward ? target : null, event_on: dated ? claim!.event!.date : null, event_words: heard ? said : null, event_time: dated ? timeIn(said) : null, reasons,
   };
 }
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { dossierClaim, strategyClaim, type Mail } from "@fairlead/core";
+import { dossierClaim, prepareClaim, reportsClaim, strategyClaim, type Mail } from "@fairlead/core";
 import type { RunClaude } from "../../apps/worker/src/claude.ts";
 import { processOne } from "../../apps/worker/src/main.ts";
 import { fakeGmail } from "../db/gmail.ts";
@@ -15,14 +15,14 @@ const signInOnPage = async (page: Page) => {
 };
 
 test("signed-out visitors reach nothing", async ({ page, request }) => {
-  for (const path of ["/", "/jobs", "/board", "/inbox", "/outreach", "/resumes", "/profile", "/settings"]) {
+  for (const path of ["/", "/jobs", "/board", "/inbox", "/outreach", "/interviews", "/resumes", "/profile", "/settings"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/login$/);
   }
   const res = await request.get("/api/export?format=json", { maxRedirects: 0 });
   expect(res.status()).toBe(307);
   expect(await res.text()).not.toContain("Asha");
-  expect((await request.get(`/api/resumes/${crypto.randomUUID()}`, { maxRedirects: 0 })).status()).toBe(307);
+  for (const kind of ["resumes", "documents"]) expect((await request.get(`/api/${kind}/${crypto.randomUUID()}`, { maxRedirects: 0 })).status()).toBe(307);
   const headers = (await request.get("/login")).headers();
   expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
   expect(headers["x-content-type-options"]).toBe("nosniff");
@@ -48,7 +48,7 @@ test.describe("signed in", () => {
 
   test("today shows goals and overdue work first", async ({ page }) => {
     await expect(page.getByRole("heading", { level: 2 })).toHaveText([/^Interviews and assessments/, /^Due now/, /.*/, /.*/, /.*/].slice(0, await page.getByRole("heading", { level: 2 }).count()));
-    await expect(page.getByRole("link", { name: /Setu Robotics .*Assessment \(the email says “by/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Setu Robotics .*Assessment\. Not prepared/ })).toBeVisible();
     await expect(page.getByText("Overdue: Send the follow-up to the founder")).toBeVisible();
     await expect(page.getByRole("meter", { name: "Applications today" })).toHaveAttribute("aria-valuenow", "1");
     await page.screenshot({ path: "test-results/today.png" });
@@ -244,6 +244,7 @@ test.describe("signed in", () => {
     await page.getByRole("link", { name: "Open inbox" }).click();
     const call = page.getByRole("article", { name: "Interview invitation from Rohit Bansal" });
     await expect(call.getByText("Confirm the round and the date")).toBeVisible();
+    await expect(call.getByText(/^Confirming adds it to Interviews for \d+ \w+, 3 pm\. The email says “on /)).toBeVisible();
     await expect(call.getByLabel("Move it to")).toHaveValue("technical_interview");
     await page.screenshot({ path: "test-results/inbox.png" });
 
@@ -301,6 +302,124 @@ test.describe("signed in", () => {
     await page.getByLabel(/^Check once a day/).check();
     await expect(page.getByLabel(/^Put a reminder in my inbox/)).toBeEnabled();
     await page.screenshot({ path: "test-results/settings.png" });
+  });
+
+  test("prepares a round, keeps reports apart from practice, and records how it went", async ({ page }) => {
+    await page.getByRole("link", { name: "Interviews" }).click();
+    await expect(page.getByRole("heading", { name: "Upcoming 2" })).toBeVisible();
+    await expect(page.getByText("0 of 3 finished rounds.")).toBeVisible();
+    await page.getByRole("button", { name: /Technical interview\s*Kiran Systems/ }).click();
+    const panel = page.getByRole("dialog", { name: "Technical interview" });
+    await panel.getByRole("button", { name: "Prepare me" }).click();
+    await expect(panel.getByRole("button", { name: "Working on your Mac…" })).toBeDisabled();
+    const story = "https://stories.example/kiran-systems";
+    const usage = { model: "fake", turns: 1, input_tokens: 0, output_tokens: 0 };
+    const runClaude: RunClaude = async (o) => ({ usage, output: o.schema === dossierClaim ? { facts: [], people: [], not_found: ["Everything"] } : o.schema === reportsClaim ? {
+      reports: [
+        { about: "process", text: "The first call is about your own projects.", quote: "the first call was only about my projects", source_url: story },
+        { about: "question", text: "This made-up report must not appear.", quote: "words that are not on the page", source_url: story },
+      ], not_found: ["How long the final round takes"],
+    } : o.schema === prepareClaim ? {
+      focus: [{ topic: "API design", why: "The posting is about backend work, and your link shortener shows it.", level: "strong" }, { topic: "Docker", why: "The posting lists it, and your profile does not.", level: "learn" }],
+      questions: [
+        { kind: "technical", question: "How do the access rules in your link shortener work?", checks: "Whether you understand your own code", hints: ["Follow one request from start to end", "Say what happens for a user without access"], uses: "Link shortener" },
+        { kind: "technical", question: "When would you add an index in PostgreSQL?", checks: "Database basics", hints: ["Compare reads and writes"], uses: null },
+        { kind: "behavioral", question: "Tell me about a time you were stuck.", checks: "How you ask for help", hints: ["Say what you tried first"], uses: "Link shortener" },
+        { kind: "company", question: "What would you like to learn at Kiran Systems?", checks: "Interest in the work", hints: ["Pick one thing from the posting"], uses: null },
+      ],
+      ask_them: ["What would I work on in the first month?", "Who reviews an intern's code?"],
+      steps: [{ text: "Explain the link shortener out loud in two minutes", days_before: 1 }, { text: "Run one service in Docker", days_before: 2 }],
+    } : null });
+    await processOne(await signIn("worker", "worker"), { signingKey: SIGNING_KEY, claudeToken: "fake" }, { runClaude, getJson: async () => ({ status: 404, body: null }), getPageText: async (url) => ({ status: 200, text: url === story ? "Kiran Systems interview: the first call was only about my projects." : "Backend Engineering Intern" }) });
+    // Arrives without a reload.
+    const reports = panel.locator("section").filter({ has: page.getByRole("heading", { name: "Published by others" }) });
+    const practice = panel.locator("section").filter({ has: page.getByRole("heading", { name: "Practice, suggested by Claude" }) });
+    await expect(reports.getByText("The first call is about your own projects.")).toBeVisible();
+    await expect(reports.getByText("Verified")).toBeVisible();
+    await expect(panel.getByText("This made-up report must not appear.")).toHaveCount(0);
+    await expect(practice.getByText("These are not questions the company is known to ask.")).toBeVisible();
+    await expect(practice.getByText("Follow one request from start to end")).toBeHidden();
+    await practice.getByText("Hints").first().click();
+    await expect(practice.getByText("Follow one request from start to end")).toBeVisible();
+    const step = panel.getByRole("checkbox", { name: "Run one service in Docker" });
+    await step.check();
+    await expect(step).toBeChecked();
+    await page.screenshot({ path: "test-results/round.png" });
+    await practice.evaluate((e) => e.scrollIntoView());
+    await page.screenshot({ path: "test-results/practice.png" });
+
+    await panel.getByRole("button", { name: "Edit" }).click();
+    await panel.getByLabel("Link or place").fill("https://meet.example/abc");
+    await panel.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(panel.getByRole("link", { name: "meet.example/abc" })).toBeVisible();
+    await panel.getByLabel("Result").selectOption("passed");
+    await panel.getByLabel("Your own rating").selectOption("4");
+    await panel.getByLabel("What to do better").fill("Draw the system first");
+    await panel.getByLabel(/^Topics you found hard/).fill("Indexes, caching, indexes");
+    await panel.getByRole("button", { name: "Save and mark as done" }).click();
+    await expect(panel.getByRole("button", { name: "Prepare again" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /Technical interview\s*Kiran Systems/ }).click();
+    await expect(panel.getByLabel(/^Topics you found hard/)).toHaveValue("Indexes, caching");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Finished 1" })).toBeVisible();
+    await expect(page.getByText("1 of 3 finished rounds.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Add a round" }).click();
+    const form = page.getByRole("region", { name: "New round" });
+    await form.getByLabel("Job").selectOption({ label: "Kiran Systems, Backend Engineering Intern" });
+    await form.getByLabel("Kind").selectOption("hr");
+    await form.getByLabel("Time in India").fill("11:00");
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByText("Choose the date as well.")).toBeVisible();
+    // A refused form keeps what was typed.
+    await expect(form.getByLabel("Time in India")).toHaveValue("11:00");
+    await form.getByLabel("Date").fill(new Date(Date.now() - 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+    await form.getByRole("button", { name: "Add", exact: true }).click();
+    // It is in the past, so the panel opens on how it went.
+    await expect(page.getByRole("dialog", { name: "HR interview" }).getByRole("heading", { level: 3 }).first()).toHaveText("How it went");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Write down how it went 1" })).toBeVisible();
+    const calendar = page.getByRole("region", { name: "Calendar" });
+    await page.screenshot({ path: "test-results/interviews.png" });
+    const day = calendar.getByRole("button", { name: /1 round$/ }).first();
+    await day.click();
+    await expect(day).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("main").getByRole("listitem")).toHaveCount(1);
+    await page.getByRole("button", { name: "Show all" }).click();
+    await expect(page.locator("main").getByRole("listitem")).toHaveCount(3);
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: /Kiran Systems .*Write down how it went: HR interview/ })).toBeVisible();
+  });
+
+  test("keeps files with a job, refuses a fake one, and deletes for good", async ({ page }) => {
+    await page.goto("/jobs");
+    await page.getByRole("button", { name: /Backend Engineering Intern\s*Kiran Systems/ }).click();
+    const panel = page.getByRole("dialog", { name: "Backend Engineering Intern" });
+    await expect(panel.getByRole("link", { name: /HR interview/ })).toBeVisible();
+    const add = async (name: string, title: string, body: string) => {
+      await panel.getByRole("button", { name: "Add a file" }).click();
+      await panel.getByLabel("File, up to 10 MB").setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from(body) });
+      await panel.getByLabel("Kind").last().selectOption("assignment");
+      await panel.getByLabel("Name (optional)").fill(title);
+      await panel.getByRole("button", { name: "Save file" }).click();
+    };
+    await add("fake.pdf", "Fake", "<script>alert(1)</script>");
+    await expect(page.getByText("That file does not match its type.")).toBeVisible();
+    await panel.getByRole("button", { name: "Close" }).last().click();
+    await add("task.pdf", "Take-home: API/task", "%PDF-1.4 made up");
+    const item = panel.getByRole("listitem").filter({ hasText: "Take-home: API/task" }).first();
+    await expect(item.getByText(/^Assignment, 1 KB, added/)).toBeVisible();
+    const href = (await item.getByRole("link").getAttribute("href"))!;
+    const file = await page.request.get(href);
+    expect(await file.text()).toBe("%PDF-1.4 made up");
+    expect(file.headers()["content-disposition"]).toBe('attachment; filename="Take_home_API_task.pdf"');
+    await item.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "test-results/documents.png" });
+    await item.getByRole("button", { name: /^Delete/ }).click();
+    await item.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(panel.getByText("Document deleted: Take-home: API/task")).toBeVisible();
+    expect((await page.request.get(href)).status()).toBe(404);
   });
 
   test("completes a job added from an email with its posting", async ({ page }) => {

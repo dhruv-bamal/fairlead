@@ -13,6 +13,13 @@ describe("the daily plan", () => {
     const steps = [step("Apply", "2026-12-24"), step("Ask", now), step("Later", "2026-12-26"), step("Old", now, "app-j2")];
     expect(titles([job("j1"), job("j2", "rejected")], { steps })["Due now"]).toEqual(["late: Apply", "Ask"]);
   });
+  it("shows rounds for three days ahead, asks for a missing date, and asks how past ones went", () => {
+    const round = (id: string, on_date: string | null, over: object = {}) => ({ id, application_id: "app-j1", kind: "technical" as const, name: "", on_date, at_time: "15:30:00", status: "planned" as const, preparation: null, ...over });
+    const rounds = [round("a", "2026-12-26"), round("b", now, { kind: "assessment", preparation: {} as never }), round("c", null, { at_time: null }), round("d", "2026-12-24"), round("e", "2026-12-29"), round("f", now, { status: "done" }), round("g", now, { application_id: "app-gone" })];
+    const plan = titles([job("j1", "applied")], { rounds });
+    expect(plan["Interviews and assessments"]).toEqual(["Assessment, by 3:30 pm", "Tomorrow: Technical interview at 3:30 pm. Not prepared", "Technical interview, no date yet. Not prepared"]);
+    expect(plan["Due now"]).toEqual(["Write down how it went: Technical interview"]);
+  });
   it("puts approved messages before drafts, and follow-ups only when their day comes", () => {
     const plan = titles([job("j1")], { messages: [
       message({ id: "a" }), message({ id: "b", status: "approved" }), message({ id: "c", parent_id: "x", due_on: now }), message({ id: "d", parent_id: "a", due_on: null }), message({ id: "e", parent_id: "y", due_on: "2026-12-27" }), message({ id: "f", contact: null }), message({}, "gone"),

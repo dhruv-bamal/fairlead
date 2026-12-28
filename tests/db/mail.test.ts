@@ -81,14 +81,41 @@ describe("reading Gmail", () => {
     const words = text.match(/on (\d+ \w+ at 3 pm)/)![1]!;
     await sync(fakeGmail({ inbox: [mail("a", { text })] }).gmail, () => ({ emails: [said(1, "interview", text.split(". ")[1]!, { event: { date: day(3), words } })] }));
     const [e] = await emails();
-    expect(e).toMatchObject({ status: "review", proposed_stage: "technical_interview", event_on: day(3), event_words: words });
+    expect(e).toMatchObject({ status: "review", proposed_stage: "technical_interview", event_on: day(3), event_time: "15:00:00", event_words: words });
     expect(await stage()).toBe("applied");
     expect((await decide(e.id, "confirm", "hr_interview")).error).toBeNull();
     expect(await stage()).toBe("hr_interview");
-    const task = async () => (await owner.from("application_tasks").select("text, kind, due_on, dismissed_at").single()).data!;
-    expect(await task()).toMatchObject({ text: `Interview (the email says “${words}”)`, kind: "interview", due_on: day(3), dismissed_at: null });
+    const rounds = async () => (await owner.from("interviews").select("kind, on_date, at_time, status")).data!;
+    expect(await rounds()).toEqual([{ kind: "hr", on_date: day(3), at_time: "15:00:00", status: "planned" }]);
     await decide(e.id, "undo");
-    expect([await stage(), !!(await task()).dismissed_at]).toEqual(["applied", true]);
+    expect([await stage(), await rounds()]).toEqual(["applied", []]);
+    // Once you have worked on the round, undoing the email cancels it and keeps your notes.
+    await decide(e.id, "confirm");
+    await owner.from("interviews").update({ notes: "Bring the project" }).eq("status", "planned");
+    await decide(e.id, "undo");
+    expect((await rounds())[0]).toMatchObject({ kind: "technical", status: "cancelled" });
+  });
+  it("keeps a round that another email is also about, and takes out a job added from an invitation", async () => {
+    const ask = "We would like to interview you soon.";
+    await sync(fakeGmail({ inbox: [mail("a", { text: ask }), mail("b", { text: ask, received_at: hours(2) }), mail("c", { text: "Hooli would like to interview you soon.", from_name: "Hooli", received_at: hours(1) })] }).gmail, () => ({ emails: [said(1, "interview", ask), said(2, "interview", ask), said(3, "interview", "Hooli would like to interview you soon.", { application_id: null })] }));
+    const [a, b, c] = await emails();
+    const rounds = async () => (await owner.from("interviews").select("status")).data!.map((r) => r.status);
+    for (const e of [a, b]) await decide(e.id, "confirm");
+    expect((await decide(a.id, "undo")).error).toBeNull();
+    expect(await rounds()).toEqual(["planned"]);
+    const added = { company: "Hooli", title: "Data Intern", company_key: companyKey("Hooli"), dedupe_key: dedupeKey("Hooli", "Data Intern", null), role_family: "other" };
+    expect((await owner.rpc("add_email_job", { p_email: c.id, p: added, p_stage: "technical_interview" })).error).toBeNull();
+    expect(await rounds()).toEqual(["planned", "planned"]);
+    expect((await decide(c.id, "undo")).error).toBeNull();
+    expect([await rounds(), (await owner.from("companies").select("name")).data]).toEqual([["planned"], [{ name: "Acme" }]]);
+  });
+  it("puts a second email about the same round on that round", async () => {
+    const ask = "We would like to interview you soon.", when = `on ${new Date(Date.now() + 3 * 86_400_000).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long" })} at 11:30 am`;
+    const fixed = `Your interview is ${when}.`;
+    await sync(fakeGmail({ inbox: [mail("a", { text: ask }), mail("b", { text: fixed, received_at: hours(2) })] }).gmail, () => ({ emails: [said(1, "interview", ask), said(2, "interview", fixed, { event: { date: day(3), words: when } })] }));
+    for (const e of await emails()) expect((await decide(e.id, "confirm")).error).toBeNull();
+    expect((await owner.from("interviews").select("on_date, at_time")).data).toEqual([{ on_date: day(3), at_time: "11:30:00" }]);
+    expect((await owner.from("application_events").select("detail").eq("kind", "interview").order("id")).data!.map((x) => x.detail)).toEqual(["Technical interview added, no date yet", expect.stringMatching(/^Technical interview moved to \d+ \w+, 11:30 am$/)]);
   });
   it("reads each email once, and keeps only the id of ones that were not about a job", async () => {
     const box = fakeGmail({ inbox: [mail("a", { subject: "Interview tips for you" })] });

@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { Briefcase, FileText, House, Inbox, LogOut, Moon, PanelLeft, Send, Settings, SquareKanban, Sun, UserRound } from "lucide-react";
+import { Briefcase, CalendarDays, FileText, House, Inbox, LogOut, Moon, PanelLeft, Send, Settings, SquareKanban, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -14,6 +14,7 @@ const LINKS = [
   ["/board", "Board", SquareKanban],
   ["/inbox", "Inbox", Inbox],
   ["/outreach", "Outreach", Send],
+  ["/interviews", "Interviews", CalendarDays],
   ["/resumes", "Resumes", FileText],
   ["/profile", "Profile", UserRound],
   ["/settings", "Settings", Settings],

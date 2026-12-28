@@ -5,8 +5,8 @@
 | Caller | Can |
 |---|---|
 | Anonymous or any other signed-in user | Nothing. Every table returns no rows |
-| Owner | Read everything, move and annotate applications, edit the profile, approve and track messages, decide what an email changes, queue signed requests |
-| Worker | Read what it needs; write only through functions that require a running job. It cannot read your messages, tasks, contacts or emails tables |
+| Owner | Read everything, move and annotate applications, edit the profile, approve and track messages, decide what an email changes, add rounds and documents, queue signed requests |
+| Worker | Read what it needs; write only through functions that require a running job. It cannot read your messages, tasks, contacts, emails, interviews or documents tables |
 | Service key | Used once, during setup. It is not stored by the app or the worker |
 
 These rules are enforced in the database and covered by `tests/db/access.test.ts`.
@@ -28,6 +28,9 @@ These rules are enforced in the database and covered by `tests/db/access.test.ts
 | Private email reaches Claude or the database | Code picks emails by sender, subject and preview. Codes, passwords and bank messages are left out. Claude sees the chosen ones without tools or web access. The database keeps a one-line summary and one sentence, never the full text |
 | A fake email changes an application | An automatic change needs Gmail's own sender check, a known address, one matching job, wording that code recognises and a forward move. Interviews and offers always wait for you. Every change can be undone |
 | An uploaded resume leaks or carries a script | Private storage that only the owner can read, PDF and Word only, 5 MB limit, first bytes checked, always sent as a download |
+| Claude passes off its own questions as real ones | Interview reports need a public source. A quote is shown only when its exact words were seen there; the rest are marked as not read on the page. Everything Claude writes itself is stored and labelled as practice |
+| Your interview notes reach the web | Notes, round names and results go only to the run without web access |
+| A saved document leaks or carries a script | Private storage that only the owner can read, five file types, 10 MB limit, first bytes checked, always sent as a download |
 | Script injection or framing | Per-request nonce policy, HTTPS-only links enforced in the database, no framing |
 | Formula injection in CSV exports | Cells starting with formula characters are disarmed |
 
@@ -37,7 +40,8 @@ These rules are enforced in the database and covered by `tests/db/access.test.ts
 - The app stores names, public profile links and public work addresses of people at companies. It stores no phone numbers. Remove a person from the job panel or the Outreach page to hide them.
 - Emails that do not look job-related to the code are never shown to you in Fairlead. Check your inbox too.
 - Anything that runs under your macOS login could ask the Keychain for the Gmail sign-in. Disconnect Gmail if the Mac is lost.
-- The data export lists uploaded resumes but does not contain the files.
+- The data export lists uploaded resumes and documents but does not contain the files.
+- The first bytes of a document are checked, but it is not scanned for viruses. Open files from strangers with care.
 - The session cookie is readable by scripts, because live updates connect from the browser. The script policy is the mitigation.
 - Claude's own page reader fetches pages itself; the guard checks the address first but cannot see redirects it follows.
 - There is no second sign-in factor yet.

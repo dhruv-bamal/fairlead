@@ -14,7 +14,7 @@ export function LiveRefresh() {
       timer = setTimeout(() => router.refresh(), 400);
     };
     const channel = db.channel("page-data");
-    for (const table of ["agent_jobs", "opportunities", "matches", "applications", "resumes", "contacts", "strategies", "application_tasks", "outreach", "emails", "mail_state"]) channel.on("postgres_changes", { event: "*", schema: "public", table }, soon);
+    for (const table of ["agent_jobs", "opportunities", "matches", "applications", "resumes", "contacts", "strategies", "application_tasks", "outreach", "emails", "mail_state", "interviews", "preparations", "documents"]) channel.on("postgres_changes", { event: "*", schema: "public", table }, soon);
     channel.subscribe();
     return () => {
       clearTimeout(timer);

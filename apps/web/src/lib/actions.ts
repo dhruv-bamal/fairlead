@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { companyKey, CONTACT_KINDS, dedupeKey, jobRequest, profileSchema, PURPOSES, resumeContent, resumeFromProfile, ROLE_FAMILIES, roleFamily, STAGE_IDS, type ContactKind, type JobRequest, type RoleFamily, type Stage } from "@fairlead/core";
+import { companyKey, CONTACT_KINDS, dedupeKey, DOCUMENT_KINDS, jobRequest, looksLike, profileSchema, PURPOSES, resumeContent, resumeFromProfile, ROLE_FAMILIES, roleFamily, ROUND_KINDS, STAGE_IDS, type ContactKind, type DocumentKind, type DocumentType, type JobRequest, type RoleFamily, type RoundKind, type Stage } from "@fairlead/core";
 import { signJob } from "@fairlead/core/signing";
 import { z } from "zod";
 import { requireOwner, serverDb } from "./auth";
@@ -233,6 +233,76 @@ export async function updateTask(id: string, change: "done" | "reopen" | "dismis
   const now = new Date().toISOString();
   const { error } = await db.from("application_tasks").update(change === "dismiss" ? { dismissed_at: now } : { done_at: change === "done" ? now : null }).eq("id", z.uuid().parse(id));
   if (error) return fail("The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+const roundDetails = z.object({
+  kind: z.enum(Object.keys(ROUND_KINDS) as [RoundKind, ...RoundKind[]]), name: z.string().trim().max(120), on_date: z.preprocess(blank, z.iso.date("That date is not valid.").nullable()),
+  at_time: z.preprocess(blank, z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:\d\d)?$/, "That time is not valid.").nullable()), place: z.string().trim().max(500), notes: z.string().trim().max(5000),
+}).refine((r) => !r.at_time || r.on_date, "Choose the date as well.");
+/** Adds a round, or changes one. The database moves the job forward and writes the history. */
+export async function saveRound(target: { application: string } | { round: string }, input: z.input<typeof roundDetails>): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = roundDetails.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { data, error } = await ("round" in target
+    ? db.from("interviews").update(parsed.data).eq("id", z.uuid().parse(target.round)).select("id")
+    : db.from("interviews").insert({ ...parsed.data, application_id: z.uuid().parse(target.application) }).select("id"));
+  if (error || !data?.length) return fail("The round was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true, id: data[0]!.id };
+}
+const outcome = z.object({
+  result: z.enum(["waiting", "passed", "not_passed"]), rating: z.number().int().min(1).max(5).nullable(),
+  asked: z.string().trim().max(5000), went_well: z.string().trim().max(5000), to_improve: z.string().trim().max(5000),
+  weak_topics: z.array(z.string().trim().min(1).max(48, "Keep each topic short.")).max(12, "Twelve topics are enough."),
+});
+export async function finishRound(id: string, input: z.input<typeof outcome>): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = outcome.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { data, error } = await db.from("interviews").update({ ...parsed.data, status: "done" }).eq("id", z.uuid().parse(id)).select("id");
+  if (error || !data?.length) return fail("Your notes were not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+/** Cancels a round, or plans it again. What you wrote about it stays. */
+export async function setRoundStatus(id: string, status: "cancelled" | "planned"): Promise<Result> {
+  const db = await requireOwner();
+  const { data, error } = await db.from("interviews").update({ status: z.enum(["cancelled", "planned"]).parse(status) }).eq("id", z.uuid().parse(id)).select("id");
+  if (error || !data?.length) return fail("The change was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+const savedFile = z.object({
+  application_id: z.uuid(), kind: z.enum(Object.keys(DOCUMENT_KINDS) as [DocumentKind, ...DocumentKind[]]), title: z.string().trim().min(1, "Give it a name.").max(200),
+  file_path: z.string().regex(/^[0-9a-f-]{36}\.(pdf|docx|png|jpg|txt)$/), file_name: z.string().trim().min(1).max(200),
+});
+/** Records a file the browser has just stored. Its first bytes must match its type, or it is removed. */
+export async function registerDocument(input: z.input<typeof savedFile>): Promise<Result> {
+  const db = await requireOwner();
+  const parsed = savedFile.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]!.message);
+  const { file_path } = parsed.data;
+  const store = db.storage.from("documents");
+  const { data: file } = await store.download(file_path);
+  const drop = async (message: string) => { await store.remove([file_path]); return fail(message); };
+  if (!file || !file.size || !looksLike(file_path.split(".")[1] as DocumentType, new Uint8Array(await file.slice(0, 4096).arrayBuffer()))) return drop("That file does not match its type.");
+  const { error } = await db.from("documents").insert({ ...parsed.data, bytes: file.size });
+  if (error) return drop("The file was not saved. Try again.");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+/** Removes the file for good, then its entry. The history keeps the name. */
+export async function deleteDocument(id: string): Promise<Result> {
+  const db = await requireOwner();
+  const { data: doc } = await db.from("documents").select("file_path").eq("id", z.uuid().parse(id)).maybeSingle();
+  if (!doc) return fail("That document is already gone.");
+  const { error: kept } = await db.storage.from("documents").remove([doc.file_path]);
+  const { error } = kept ? { error: kept } : await db.from("documents").delete().eq("id", id);
+  if (error) return fail("The document was not deleted. Try again.");
   revalidatePath("/", "layout");
   return { ok: true };
 }

@@ -23,7 +23,9 @@ A fairlead is the ring on a ship that keeps a line running true. This one does t
 | Application plans: company research with sources, the best way in, a dated checklist | Working, tested. Real Claude planned three saved jobs in trial runs |
 | Outreach: people from public pages, message drafts checked against your profile, approval, follow-up dates, replies | Working, tested. Fairlead never sends a message |
 | Gmail: sync, review queue, reply drafts, reminders, a daily check | Working, tested. The first sync of a real mailbox worked; drafts and reminders have only run on a made-up one. It has no permission to send |
-| Interviews, documents, analytics, restore | Not built yet. See [progress](docs/PROGRESS.md) |
+| Interviews and tests: rounds from email or added by you, calendar, preparation with sourced reports kept apart from practice questions, notes on how each went | Working, tested with made-up data. Real Claude prepared two rounds in a trial run |
+| Documents kept with each application | Working, tested |
+| Analytics, restore | Not built yet. See [progress](docs/PROGRESS.md) |
 
 ![Application plan for a made-up job](docs/images/plan.png)
 

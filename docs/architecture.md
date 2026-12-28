@@ -48,6 +48,17 @@ Results are saved one by one, so hitting a usage limit midway keeps everything f
 
 The database never receives the full text of an email. For emails that were not about a job it keeps only the id and the time, so they are not read twice.
 
+## An interview or test, step by step
+
+1. A round is created when you confirm an invitation in the review queue, or when you add one yourself. A clear email about a test adds its own round. A later email about the same round updates it. Adding a round moves the job forwards on the board, never back.
+2. You press **Prepare me**. The round can be prepared after the posting has closed, and for a job without a saved posting. It counts towards the 12 plans a day.
+3. **Interview research, Sonnet with web access.** This run is told the company, the role and the kind of round. It is not told about you, the round's name or your notes. Budget: 6 searches and 6 page reads. Company research runs beside it when none from the last 30 days exists.
+4. Code keeps a report only when its words are on a page that also names the company, or in the search tool's summary for a link that names the company. Sites such as Glassdoor are never opened, so their reports come only from that summary. They are shown without a quote and marked as not read on the page.
+5. **Practice material, Sonnet without tools.** This run sees the posting, the research, your profile without name or contact details, your notes on the round, and how earlier rounds went.
+6. Code removes lines that credit you with work, tools or numbers your profile does not show, keeps only real project names, and dates each step before the round.
+7. Reports and practice are stored in separate fields and shown in separate sections, so a suggested question never looks like one the company is known to ask.
+8. Afterwards you record the result, what they asked and what was hard. The next preparation reads this. Patterns appear after three finished rounds, because fewer would be guesses.
+
 ## The daily check
 
 From 8 in the morning in India the worker asks for one check a day. It syncs email, re-checks up to 25 jobs you plan to apply to, and adds one reminder to your inbox if something is due. It uses Claude only to sort new job emails, and never starts a search. The reminder is added to the mailbox directly, so nothing is sent.
@@ -59,6 +70,8 @@ From 8 in the morning in India the worker asks for one check a day. It syncs ema
 - `opportunities` is what an employer published. `applications` is what you did about it. Each opportunity has exactly one application.
 - `application_events` is append-only. No role has permission to change or delete a row.
 - `outreach` moves from draft to approved to sent to replied, and a database trigger keeps that order. Changing an approved message makes it a draft again; a sent one cannot change.
+- `interviews` holds each round with its India date and time, result and your notes. `preparations` rows never change; preparing again adds one.
+- `documents` are files you keep with an application. Deleting one removes the file for good. The history keeps its name.
 - `matches` belongs to a profile version, so the app can tell when a score is out of date.
 - A field is **verified** only when code found its quote on the page or the employer's hiring system reported it. Otherwise it is **inferred** or **not stated**.
 
@@ -67,5 +80,7 @@ From 8 in the morning in India the worker asks for one check a day. It syncs ema
 - Research, email and the daily check need the Mac awake. A waiting request expires after 24 hours.
 - LinkedIn, Wellfound, Glassdoor, Indeed and Naukri pages are never opened automatically. Public search results are used, and you can paste a posting yourself.
 - Pages that need JavaScript may be reported as unverified.
+- Small companies often have no published interview reports. Preparation then rests on the posting and your profile, and says so.
+- An invitation that gives a time in another time zone is saved without a time, so you set it.
 - Company research sees public pages only, so the recruiter or hiring manager is often not found.
 - Supabase Free pauses a project after a week without activity and has no automatic backups.

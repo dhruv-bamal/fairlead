@@ -6,7 +6,7 @@ import { admin, anon, clean, SIGNING_KEY, signIn } from "./local.ts";
 
 let owner: SupabaseClient, worker: SupabaseClient, stranger: SupabaseClient;
 const TABLES = ["profile", "agent_jobs", "agent_events", "worker_status", "companies", "company_boards",
-  "opportunities", "opportunity_sources", "matches", "applications", "application_events", "resumes", "contacts", "strategies", "application_tasks", "outreach", "mail_state", "emails"];
+  "opportunities", "opportunity_sources", "matches", "applications", "application_events", "resumes", "contacts", "strategies", "application_tasks", "outreach", "mail_state", "emails", "interviews", "preparations", "documents"];
 const discover = () => signJob({ kind: "discover", params: { target: 5 } }, SIGNING_KEY);
 const posting = (over: Record<string, unknown> = {}) => {
   const p = { company: "Acme AI", title: "Backend Intern", location: "Noida", ...over } as Record<string, string>;
@@ -182,5 +182,19 @@ describe("resumes", () => {
     expect((await owner.storage.from("resumes").upload("x.html", new Blob(["<b>"], { type: "text/html" }))).error).toBeTruthy();
     expect((await owner.storage.from("resumes").upload("big.pdf", new Blob([new Uint8Array(5_300_000)], { type: "application/pdf" }))).error).toBeTruthy();
     await owner.storage.from("resumes").remove([path]);
+  });
+  it("keeps documents private too, and refuses web pages", async () => {
+    const path = `${crypto.randomUUID()}.txt`;
+    const text = new Blob(["Offer notes"], { type: "text/plain" });
+    for (const c of [stranger, worker, anon]) expect((await c.storage.from("documents").upload(path, text)).error).toBeTruthy();
+    expect((await owner.storage.from("documents").upload(path, text)).error).toBeNull();
+    for (const c of [stranger, worker, anon]) {
+      expect((await c.storage.from("documents").download(path)).error).toBeTruthy();
+      await c.storage.from("documents").remove([path]);
+    }
+    expect((await owner.storage.from("documents").download(path)).data?.size).toBe(11);
+    expect((await fetch(owner.storage.from("documents").getPublicUrl(path).data.publicUrl)).ok).toBe(false);
+    expect((await owner.storage.from("documents").upload("x.html", new Blob(["<b>"], { type: "text/html" }))).error).toBeTruthy();
+    await owner.storage.from("documents").remove([path]);
   });
 });

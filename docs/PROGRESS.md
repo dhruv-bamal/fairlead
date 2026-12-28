@@ -1,21 +1,30 @@
 # Progress
 
-Updated 2026-12-26. Start here when resuming work.
+Updated 2026-12-28. Start here when resuming work.
 
 ## Done
-Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, Gmail sync with a review queue, reply drafts, daily check and reminders, CSV and JSON export, tests, CI, docs.
+Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, Gmail sync with a review queue, reply drafts, daily check and reminders, interviews and tests with preparation, documents, CSV and JSON export, tests, CI, docs.
 
 ## Next, in order
-1. Interviews, assessments and documents.
-2. Analytics.
-3. Encrypted backup and restore, including uploaded resume files.
+1. Analytics.
+2. Encrypted backup and restore, including uploaded resume and document files.
 
 ## Not verified yet
 - How the Word file looks in Microsoft Word. Its text, headings, bullets and links are tested, but Word is not installed on this Mac.
 - A full search including scoring in one run. Each half has worked with the real Claude, but not yet together.
 - Gmail: saving a draft in a real mailbox, an email that changes a job by itself there, and whether an added reminder shows a notification on the phone.
 - Adding a job from a real email, and completing it by pasting its posting with the real Claude. Both are tested with made-up data.
+- Preparing a real round on the hosted site, and a real invitation creating its round there. Both work on the local copy.
 - Whether worker activity alone keeps the free Supabase project from pausing.
+
+## Interviews, 2026-12-28
+Two rounds with a made-up profile and real companies, prepared by the real Claude on the local copy.
+
+- 73 and 82 seconds each, with company research running beside interview research.
+- 7 sourced reports and 10 practice questions for each round in the last run. For the smaller company, most reports were about other roles, and each says so.
+- The first run dropped good lines that admit a gap, such as "Redis is new to you", because the check read them as claims. Fixed, and no practice line was dropped in the last run.
+- The search tool returns links and one summary in its own words, not text from each page. Reports known only from that summary used to be dropped. They are now kept without a quote, marked as not read on the page, and only when the link names the company.
+- Forms lost what you had typed when saving failed. This affected older forms too. Fixed.
 
 ## Hosted setup, 2026-12-25
 - Supabase project in Mumbai with all migrations applied and public sign-up closed (a real attempt was refused).

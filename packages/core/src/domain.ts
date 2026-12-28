@@ -97,6 +97,7 @@ export const jobRequest = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("dossier"), params: z.strictObject({ opportunity_id: z.uuid() }) }),
   z.object({ kind: z.literal("strategy"), params: z.strictObject({ opportunity_id: z.uuid() }) }),
+  z.object({ kind: z.literal("prepare"), params: z.strictObject({ interview_id: z.uuid() }) }),
   z.object({ kind: z.literal("mail"), params: z.strictObject({}) }),
   z.object({ kind: z.literal("reply"), params: z.strictObject({ email_id: z.uuid() }) }),
   z.object({ kind: z.literal("gmail_draft"), params: z.strictObject({ message_id: z.uuid() }) }),

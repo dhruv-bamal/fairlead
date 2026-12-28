@@ -1,7 +1,7 @@
 "use client";
 import clsx from "clsx";
 import { Check, CircleHelp, Minus, TriangleAlert } from "lucide-react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, FormEvent, ReactNode } from "react";
 
 const TONES = {
   primary: "bg-accent text-on-accent border-transparent hover:opacity-90",
@@ -11,6 +11,12 @@ const TONES = {
 export function Button({ tone = "plain", className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: keyof typeof TONES }) {
   return <button type="button" {...props} className={clsx("inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50", TONES[tone], className)} />;
 }
+
+/** A form action clears the form even when saving fails. This keeps what was typed. */
+export const submits = (run: (form: FormData) => void) => (e: FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  run(new FormData(e.currentTarget));
+};
 
 export const Tag = ({ children, className }: { children: ReactNode; className?: string }) => (
   <span className={clsx("inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-xs whitespace-nowrap", className)}>{children}</span>

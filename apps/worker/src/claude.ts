@@ -6,10 +6,11 @@ import { HOME_DIR } from "./config.ts";
 import { createGuard, RECORD_TOOL, type Limits } from "./guard.ts";
 
 /** Cheapest model that does each step well. Research needs judgement across many tool calls. */
-export const MODELS = { extract: "haiku", research: "sonnet", match: "sonnet", tailor: "sonnet", dossier: "sonnet", strategy: "sonnet", mail: "haiku", reply: "sonnet" } as const;
+export const MODELS = { extract: "haiku", research: "sonnet", match: "sonnet", tailor: "sonnet", dossier: "sonnet", strategy: "sonnet", prepare: "sonnet", mail: "haiku", reply: "sonnet" } as const;
 
 export type Usage = { model: string; turns: number; input_tokens: number; output_tokens: number };
-export type SearchHit = { url: string; title: string; text: string };
+/** summary is the search tool's own wording about all its results, so it is weaker than words from a page. */
+export type SearchHit = { url: string; title: string; text: string; summary?: string };
 export type RunOptions = {
   model: string;
   system: string;
@@ -38,8 +39,10 @@ export class QuotaError extends Error {
 /** Reads the search tool's own output. Anything in an unexpected shape is ignored. */
 export function searchHits(response: unknown): SearchHit[] {
   const results = (response as { results?: unknown } | null)?.results;
-  return (Array.isArray(results) ? results : []).flatMap((r) => (Array.isArray(r?.content) ? r.content : [])).flatMap((h) =>
-    typeof h?.url === "string" && typeof h?.title === "string" ? [{ url: h.url, title: h.title, text: typeof h.snippet === "string" ? h.snippet.slice(0, 20_000) : "" }] : []);
+  const list = Array.isArray(results) ? results : [];
+  const summary = list.filter((r) => typeof r === "string").join("\n").slice(0, 20_000);
+  return list.flatMap((r) => (Array.isArray(r?.content) ? r.content : [])).flatMap((h) =>
+    typeof h?.url === "string" && typeof h?.title === "string" ? [{ url: h.url, title: h.title, text: typeof h.snippet === "string" ? h.snippet.slice(0, 20_000) : "", summary }] : []);
 }
 
 export const makeRunClaude =

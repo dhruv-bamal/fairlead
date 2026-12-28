@@ -1,6 +1,6 @@
 import {
   buildPlan, OLD_POSTING_DAYS, postingAge, repairClaim, strategyClaim, TOPICS,
-  type Dossier, type DraftContext, type Plan, type StrategyClaim,
+  type DraftContext, type Plan, type StrategyClaim,
 } from "@fairlead/core";
 import { MODELS, QuotaError } from "../claude.ts";
 import type { JobContext } from "../context.ts";
@@ -8,11 +8,10 @@ import { call } from "../db.ts";
 import { errorText } from "../log.ts";
 import { strategySystem, untrusted } from "../prompts.ts";
 import { loadProfile } from "./discover.ts";
-import { isNotChosen, knownPeople, researchCompany } from "./dossier.ts";
+import { freshDossier, isNotChosen, knownPeople, researchCompany } from "./dossier.ts";
 import { profileForMatching } from "./match.ts";
 import { readPosting } from "./posting.ts";
 
-const FRESH_DAYS = 30;
 export const istDate = (at = new Date()) => at.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 const flagged = (plan: Plan) => plan.messages.flatMap((m, index) => {
@@ -26,8 +25,8 @@ export async function strategyJob(ctx: JobContext, { opportunity_id }: { opportu
   const job = await readPosting(ctx, opportunity_id, "This job has closed, so no plan was made.");
   const { row, company } = job;
 
-  let dossier = company.dossier as Dossier | null;
-  if (!dossier || !company.dossier_at || Date.now() - Date.parse(company.dossier_at) > FRESH_DAYS * 86_400_000) {
+  let dossier = freshDossier(company);
+  if (!dossier) {
     dossier = await researchCompany(ctx, job).catch((e) => {
       if (e instanceof QuotaError || ctx.signal.aborted || isNotChosen(e)) throw e;
       ctx.emit("error", `Company research did not finish: ${errorText(e)}. The plan is based on the posting only.`);

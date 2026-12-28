@@ -6,6 +6,7 @@ import { useCallback, useEffect, useOptimistic, useState } from "react";
 import { addTask, getPlan, preparePlan, updateTask } from "@/lib/actions";
 import type { Job, JobPlan, Step } from "@/lib/data";
 import { dayLabel, stamp, today, word } from "@/lib/format";
+import { DocumentsSection, RoundsSection } from "./job-rounds";
 import { type Act, NewContact, NewMessage, People, Thread, useAct } from "./messages";
 import { Bullets, Button, Section, Status } from "./ui";
 
@@ -26,8 +27,11 @@ export function JobPlanSections({ job, profileVersion }: { job: Job; profileVers
   const threads = messages.filter((m) => !m.parent_id).map((m) => [m, ...messages.filter((x) => x.parent_id === m.id)]);
   const topics = (Object.keys(TOPICS) as Topic[]).flatMap((t) => { const facts = dossier?.facts.filter((f) => f.topic === t) ?? [], unsure = dossier?.unconfirmed?.filter((u) => u.topic === t) ?? []; return facts.length || unsure.length ? [[t, facts, unsure] as const] : []; });
 
+  const rounds = <RoundsSection application={app} rounds={plan.rounds} act={act} pending={pending} />;
+
   return (
     <>
+      {plan.rounds.length > 0 && rounds}
       <Section title="Application plan">
         <div className="space-y-4">
           {strategy ? (
@@ -80,11 +84,13 @@ export function JobPlanSections({ job, profileVersion }: { job: Job; profileVers
           </div>
         </Section>
       )}
+      {plan.rounds.length === 0 && rounds}
+      <DocumentsSection application={app} documents={plan.documents} act={act} pending={pending} />
     </>
   );
 }
 
-function StepRow({ step, act, pending }: { step: Step; act: Act; pending: boolean }) {
+export function StepRow({ step, act, pending }: { step: Step; act: Act; pending: boolean }) {
   const [done, setDone] = useOptimistic(!!step.done_at);
   const late = !done && !!step.due_on && step.due_on < today();
   return (

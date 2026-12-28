@@ -39,7 +39,7 @@ export const dossierClaim = z.object({
 export type DossierClaim = z.infer<typeof dossierClaim>;
 
 /** What the worker itself saw: pages it opened, raw results from the search tool, and links Claude read. */
-export type Seen = { visited?: Set<string>; pages: Map<string, { text: string; links: string[] }>; hits: { url: string; title: string; text: string }[] };
+export type Seen = { visited?: Set<string>; pages: Map<string, { text: string; links: string[] }>; hits: { url: string; title: string; text: string; summary?: string }[] };
 export type Fact = { topic: Topic; text: string; quote: string | null; source_url: string; status: "verified" | "estimated" };
 export type Person = { name: string; title: string; kind: ContactKind; profile_url: string | null; email: string | null; source_url: string; status: "verified" | "estimated" };
 /** unconfirmed: a page that was read for a warning or opinion, but whose exact words code could not find. Only the link is kept. */

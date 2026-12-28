@@ -21,6 +21,21 @@ export const knownPeople = (ctx: JobContext, opportunity: string) =>
     throw errorText(e).includes("not_shortlisted") ? new Error(NOT_CHOSEN) : e;
   });
 
+/** Opens each named source again, so code can look for the quotes itself. */
+export async function readSources(ctx: JobContext, claims: { source_url: string }[]): Promise<Seen["pages"]> {
+  const pages: Seen["pages"] = new Map();
+  const urls = new Map(claims.flatMap(({ source_url }) => { const key = linkKey(source_url); return key && checkFetchUrl(source_url).ok ? [[key, source_url] as const] : []; }));
+  await pool([...urls].slice(0, MAX_PAGES), 5, async ([key, url]) => {
+    const page = await ctx.getPageText(url).catch(() => null);
+    if (page?.status === 200) pages.set(key, { text: page.text, links: page.links ?? [] });
+  });
+  return pages;
+}
+/** Research older than this is done again. */
+const FRESH_DAYS = 30;
+export const freshDossier = (company: { dossier: unknown; dossier_at: string | null }): Dossier | null =>
+  company.dossier && company.dossier_at && Date.now() - Date.parse(company.dossier_at) <= FRESH_DAYS * 86_400_000 ? (company.dossier as Dossier) : null;
+
 /** This run has web access, so it is told about the company and the job, and nothing about you. */
 export async function researchCompany(ctx: JobContext, job: Awaited<ReturnType<typeof readPosting>>): Promise<Dossier> {
   const { profile } = await loadProfile(ctx);
@@ -47,14 +62,9 @@ export async function researchCompany(ctx: JobContext, job: Awaited<ReturnType<t
   const claim = dossierClaim.parse(run.output);
 
   ctx.emit("stage", "Checking each source");
-  const pages: Seen["pages"] = new Map();
-  const urls = new Map([...claim.facts, ...claim.people].flatMap(({ source_url }) => { const key = linkKey(source_url); return key && checkFetchUrl(source_url).ok ? [[key, source_url] as const] : []; }));
-  await pool([...urls].slice(0, MAX_PAGES), 5, async ([key, url]) => {
-    const page = await ctx.getPageText(url).catch(() => null);
-    if (page?.status === 200) pages.set(key, { text: page.text, links: page.links ?? [] });
-  });
+  const pages = await readSources(ctx, [...claim.facts, ...claim.people]);
   // The posting was already read through the employer's hiring system, which works even when its page needs scripts.
-  const own = linkKey(row.apply_url);
+  const own = row.apply_url && linkKey(row.apply_url);
   if (own && job.text.full_text) pages.set(own, { text: `${company.name}\n${job.text.full_text}`, links: pages.get(own)?.links ?? [] });
 
   const { dossier, people, dropped } = gradeDossier(claim, company.name, { pages, hits, visited });

@@ -10,7 +10,7 @@ import { dayLabel, pay, stamp, today, word } from "@/lib/format";
 import { ImportDialog } from "./import-dialog";
 import { JobPlanSections } from "./job-plan";
 import { ResumeLinks } from "./resume-links";
-import { Bullets, Button, Meter, Section, Status, Tag } from "./ui";
+import { Bullets, Button, Meter, Section, Status, submits, Tag } from "./ui";
 
 const CRITERIA = { skills: "Skills", role_fit: "Role fit", eligibility: "Eligibility", evidence: "Proof of work", preferences: "Preferences" } as const;
 
@@ -168,7 +168,7 @@ function Body({ job, profileVersion }: { job: Job; profileVersion: number | null
       </Section>
 
       <Section title="Next action">
-        <form className="space-y-3" action={(f) => save({ next_action: String(f.get("next_action")).trim() || null, next_action_due: String(f.get("due")) || null, notes: String(f.get("notes")) }, "Saved")}>
+        <form className="space-y-3" onSubmit={submits((f) => save({ next_action: String(f.get("next_action")).trim() || null, next_action_due: String(f.get("due")) || null, notes: String(f.get("notes")) }, "Saved"))}>
           <div className="flex gap-2">
             <label className="flex-1 space-y-1.5"><span className="text-muted">What</span><input name="next_action" defaultValue={app.next_action ?? ""} maxLength={300} className="field" placeholder="Send follow-up to the recruiter" /></label>
             <label className="space-y-1.5"><span className="text-muted">By</span><input name="due" type="date" defaultValue={app.next_action_due ?? ""} className="field" /></label>

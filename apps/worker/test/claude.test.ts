@@ -22,6 +22,6 @@ describe.concurrent("the real Claude program accepts", () => {
 });
 it("reads search results and ignores anything odd", () => {
   const hit = { title: "Ravi Kumar - Acme", url: "https://a.example", snippet: "Founder" };
-  expect(claude.searchHits({ results: ["text", { content: [hit, { title: 1 }, null] }, { content: "x" }] })).toEqual([{ title: hit.title, url: hit.url, text: "Founder" }]);
+  expect(claude.searchHits({ results: ["text", { content: [hit, { title: 1 }, null] }, { content: "x" }] })).toEqual([{ title: hit.title, url: hit.url, text: "Founder", summary: "text" }]);
   for (const odd of [null, "x", {}, { results: 3 }]) expect(claude.searchHits(odd)).toEqual([]);
 });

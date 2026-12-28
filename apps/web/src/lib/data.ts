@@ -1,5 +1,5 @@
 import "server-only";
-import { recommendResume, type ContactKind, type Dossier, type Evidence, type Flag, type MailKind, type Purpose, type ResumeContent, type ResumeDetail, type ResumeInfo, type Stage } from "@fairlead/core";
+import { recommendResume, type ContactKind, type DocumentKind, type Dossier, type Evidence, type Flag, type MailKind, type Preparation, type Purpose, type ResumeContent, type ResumeDetail, type ResumeInfo, type RoundKind, type RoundResult, type Stage } from "@fairlead/core";
 import { requireOwner } from "./auth";
 
 type Part = { score: number; max: number; why: string };
@@ -123,12 +123,21 @@ export type Message = {
   copying: Run;
 };
 type Run = { busy: boolean; error: string | null };
-export type Step = { id: string; application_id: string; text: string; kind: string; due_on: string | null; done_at: string | null; author: string };
+export type Step = { id: string; application_id: string; text: string; kind: string; due_on: string | null; done_at: string | null; author: string; interview_id: string | null };
 export type JobPlan = {
   strategy: { detail: { routes: { route: string; why: string }[]; summary: string; risks: string[]; researched: boolean }; profile_version: number; created_at: string } | null;
   steps: Step[]; messages: Message[]; contacts: Contact[]; company_id: string; dossier: Dossier | null; dossier_at: string | null;
+  rounds: Round[]; documents: SavedDocument[];
   run: { busy: boolean; error: string | null };
 };
+/** One interview or test. Times are India time. */
+export type Round = {
+  id: string; application_id: string; kind: RoundKind; name: string; on_date: string | null; at_time: string | null; place: string; notes: string;
+  status: "planned" | "done" | "cancelled"; result: RoundResult | null; rating: number | null; went_well: string; to_improve: string; asked: string; weak_topics: string[]; email_id: string | null;
+};
+export type SavedDocument = { id: string; kind: DocumentKind; title: string; file_name: string; bytes: number; created_at: string };
+const ROUND = "id, application_id, kind, name, on_date, at_time, place, notes, status, result, rating, went_well, to_improve, asked, weak_topics, email_id";
+const STEP = "id, application_id, text, kind, due_on, done_at, author, interview_id";
 const CONTACT = "id, name, title, kind, profile_url, email, source_url, status";
 const MESSAGE = `id, application_id, parent_id, channel, purpose, subject, body, flags, status, wait_days, due_on, sent_at, replied_at, edited, author, created_at, email_id, gmail_draft_at, contact:contacts(${CONTACT})`;
 type Saved = Omit<Message, "copying">;
@@ -147,20 +156,22 @@ async function latestRuns(db: Awaited<ReturnType<typeof requireOwner>>, kind: st
 
 export async function loadPlan(opportunity: string, application: string): Promise<JobPlan> {
   const db = await requireOwner();
-  const [{ data: strategy }, { data: steps }, { data: messages }, { data: job, error }, { data: runs }, copies] = await Promise.all([
+  const [{ data: strategy }, { data: steps }, { data: messages }, { data: job, error }, { data: runs }, copies, { data: rounds }, { data: documents }] = await Promise.all([
     db.from("strategies").select("detail, profile_version, created_at").eq("application_id", application).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-    db.from("application_tasks").select("id, application_id, text, kind, due_on, done_at, author").eq("application_id", application).is("dismissed_at", null).order("due_on", { nullsFirst: false }).order("created_at").limit(60),
+    db.from("application_tasks").select(STEP).eq("application_id", application).is("interview_id", null).is("dismissed_at", null).order("due_on", { nullsFirst: false }).order("created_at").limit(60),
     db.from("outreach").select(MESSAGE).eq("application_id", application).neq("status", "dismissed").order("created_at").limit(100),
     db.from("opportunities").select(`company:companies!inner(id, dossier, dossier_at, contacts(${CONTACT}))`).eq("id", opportunity).is("companies.contacts.archived_at", null).single(),
     db.from("agent_jobs").select("status, error, payload").in("kind", ["dossier", "strategy"]).order("requested_at", { ascending: false }).limit(40),
     latestRuns(db, "gmail_draft"),
+    db.from("interviews").select(ROUND).eq("application_id", application).neq("status", "cancelled").order("on_date").order("at_time").limit(50),
+    db.from("documents").select("id, kind, title, file_name, bytes, created_at").eq("application_id", application).order("created_at", { ascending: false }).limit(100),
   ]);
   if (error) throw new Error(error.message);
   const company = job.company as unknown as { id: string; dossier: Dossier | null; dossier_at: string | null; contacts: Contact[] };
   const run = runs?.find((r) => target(r.payload) === opportunity);
   return {
     strategy: strategy as JobPlan["strategy"], steps: (steps ?? []) as Step[], messages: ((messages ?? []) as unknown as Saved[]).map((m) => ({ ...m, copying: copies.get(m.id) ?? IDLE })), contacts: company.contacts, company_id: company.id,
-    dossier: company.dossier, dossier_at: company.dossier_at,
+    dossier: company.dossier, dossier_at: company.dossier_at, rounds: (rounds ?? []) as Round[], documents: (documents ?? []) as SavedDocument[],
     run: { busy: !!run && ["queued", "running"].includes(run.status), error: run?.status === "failed" ? run.error : null },
   };
 }
@@ -182,15 +193,35 @@ export async function getContacts(): Promise<(Contact & { company: string })[]> 
 /** Open steps that are due by a date. */
 export async function getDueSteps(by: string): Promise<Step[]> {
   const db = await requireOwner();
-  const { data } = await db.from("application_tasks").select("id, application_id, text, kind, due_on, done_at, author").is("done_at", null).is("dismissed_at", null).lte("due_on", by).order("due_on").limit(100);
+  const { data } = await db.from("application_tasks").select(STEP).is("done_at", null).is("dismissed_at", null).lte("due_on", by).order("due_on").limit(100);
   return (data ?? []) as Step[];
 }
 
-/** The job, kind of role, email or message a request was for. Read from the signed text, which is only ever displayed here. */
+export type RoundRow = Round & {
+  job: { id: string; title: string; company: string }; steps: Step[]; run: Run;
+  preparation: { detail: Preparation; profile_version: number; created_at: string } | null;
+};
+/** Every round with its latest preparation. */
+export async function getRounds(): Promise<RoundRow[]> {
+  const db = await requireOwner();
+  const [{ data, error }, runs] = await Promise.all([
+    db.from("interviews").select(`${ROUND}, preparations(detail, profile_version, created_at), application_tasks(${STEP}), application:applications!inner(opportunity:opportunities!inner(id, title, company:companies!inner(name)))`)
+      .is("application_tasks.dismissed_at", null).order("due_on", { referencedTable: "application_tasks", nullsFirst: false }).order("created_at", { referencedTable: "application_tasks" })
+      .order("created_at", { referencedTable: "preparations", ascending: false }).limit(1, { referencedTable: "preparations" })
+      .order("on_date", { nullsFirst: false }).order("at_time", { nullsFirst: false }).limit(500),
+    latestRuns(db, "prepare"),
+  ]);
+  if (error) throw new Error(error.message);
+  type Saved = Round & { preparations: NonNullable<RoundRow["preparation"]>[]; application_tasks: Step[]; application: { opportunity: { id: string; title: string; company: { name: string } } } };
+  return (data as unknown as Saved[]).map(({ preparations, application_tasks, application: { opportunity: o }, ...r }) =>
+    ({ ...r, preparation: preparations[0] ?? null, steps: application_tasks, job: { id: o.id, title: o.title, company: o.company.name }, run: runs.get(r.id) ?? IDLE }));
+}
+
+/** The job, kind of role, round, email or message a request was for. Read from the signed text, which is only ever displayed here. */
 function target(payload: string): string | null {
   try {
-    const { params } = JSON.parse(payload) as { params: { opportunity_id?: string; role_family?: string; email_id?: string; message_id?: string } };
-    return params.opportunity_id ?? params.role_family ?? params.email_id ?? params.message_id ?? null;
+    const { params } = JSON.parse(payload) as { params: { opportunity_id?: string; role_family?: string; email_id?: string; message_id?: string; interview_id?: string } };
+    return params.opportunity_id ?? params.role_family ?? params.email_id ?? params.message_id ?? params.interview_id ?? null;
   } catch {
     return null;
   }
@@ -235,13 +266,13 @@ export async function getMailState(): Promise<{ state: MailState; review: number
 
 export type InboxEmail = {
   id: string; thread_id: string | null; received_at: string; kind: MailKind; from_name: string; from_email: string; subject: string; summary: string; quote: string | null; application_id: string | null;
-  proposed_stage: Stage | null; event_on: string | null; event_words: string | null; reasons: string[]; status: "review" | "done" | "dismissed"; added_job: boolean; decided_by: "worker" | "owner" | null; from_stage: Stage | null; to_stage: Stage | null;
+  proposed_stage: Stage | null; event_on: string | null; event_time: string | null; event_words: string | null; reasons: string[]; status: "review" | "done" | "dismissed"; added_job: boolean; decided_by: "worker" | "owner" | null; from_stage: Stage | null; to_stage: Stage | null;
   reply: Run & { drafted: boolean };
 };
 export async function getInbox() {
   const db = await requireOwner();
   const [{ data, error }, { data: applications }, { data: runs }, replies] = await Promise.all([
-    db.from("emails").select("id, thread_id, received_at, kind, from_name, from_email, subject, summary, quote, application_id, proposed_stage, event_on, event_words, reasons, status, added_job, decided_by, from_stage, to_stage, outreach(status)")
+    db.from("emails").select("id, thread_id, received_at, kind, from_name, from_email, subject, summary, quote, application_id, proposed_stage, event_on, event_time, event_words, reasons, status, added_job, decided_by, from_stage, to_stage, outreach(status)")
       .neq("status", "ignored").order("received_at", { ascending: false }).limit(300),
     db.from("applications").select("id, opportunity:opportunities!inner(id, title, company:companies!inner(name))").limit(1000),
     db.from("agent_jobs").select("status, error").in("kind", ["mail", "daily"]).order("requested_at", { ascending: false }).limit(3),

@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { addEmailJob, decideEmail, requestJob } from "@/lib/actions";
 import type { Inbox, InboxEmail } from "@/lib/data";
-import { dayLabel, stamp } from "@/lib/format";
+import { clockLabel, dayLabel, stamp } from "@/lib/format";
 import { threadUrl, useGmail } from "./gmail";
 import { useAct, type Act } from "./messages";
-import { Button, Empty, Page, Tag } from "./ui";
+import { Button, Empty, Page, submits, Tag } from "./ui";
 
 type Jobs = Inbox["jobs"];
 const sender = (e: InboxEmail) => e.from_name || e.from_email;
@@ -79,7 +79,7 @@ function Review({ email: e, jobs, act, pending }: { email: InboxEmail; jobs: Job
       <p className="mt-2.5">{e.summary}</p>
       {e.quote && <blockquote className="mt-2 border-l-2 border-line pl-3 text-muted [overflow-wrap:anywhere]">“{e.quote}”</blockquote>}
       {e.reasons.length > 0 && <ul aria-label="Why this needs your review" className="mt-3 list-disc space-y-0.5 pl-4 text-xs text-warn">{e.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
-      <form className="mt-3.5 grid gap-3 sm:grid-cols-2" action={save}>
+      <form className="mt-3.5 grid gap-3 sm:grid-cols-2" onSubmit={submits(save)}>
         {adding ? <>
           <label className="space-y-1.5"><span className="text-muted">Company</span><input name="company" required minLength={2} maxLength={120} defaultValue={found.company} className="field" /></label>
           <label className="space-y-1.5"><span className="text-muted">Role</span><input name="title" required minLength={2} maxLength={200} defaultValue={found.title} className="field" /></label>
@@ -87,7 +87,7 @@ function Review({ email: e, jobs, act, pending }: { email: InboxEmail; jobs: Job
           <select name="job" required defaultValue={e.application_id ?? ""} className="field"><option value="">Choose a job</option>{jobs.map((j) => <option key={j.id} value={j.id}>{j.company}, {j.title}</option>)}</select></label>}
         <label className="space-y-1.5"><span className="text-muted">{adding ? "Stage" : "Move it to"}</span>
           <select key={String(adding)} name="stage" defaultValue={e.proposed_stage ?? (adding ? "applied" : "")} className="field">{!adding && <option value="">Leave it where it is</option>}{STAGE_IDS.map((s) => <option key={s} value={s}>{stageLabel(s)}</option>)}</select></label>
-        {(e.event_on || e.event_words) && <p className="text-xs text-muted sm:col-span-2">{e.event_on ? `Adds a step for ${dayLabel(e.event_on)}. The email says “${e.event_words}”.` : `The email says “${e.event_words}”, but the date is not certain. Add the step yourself on the job.`}</p>}
+        {(e.kind === "interview" || e.kind === "assessment") && <p className="text-xs text-muted sm:col-span-2">Confirming adds it to Interviews{e.event_on ? ` for ${dayLabel(e.event_on)}${e.event_time ? `, ${clockLabel(e.event_time)}` : ""}` : " without a date"}.{e.event_words && ` The email says “${e.event_words}”.`}{!e.event_on && " Set the date there."}</p>}
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
           <Button type="submit" tone="primary" disabled={pending}>{adding ? "Add job" : "Confirm"}</Button>
           <Button disabled={pending} onClick={() => setAdding(!adding)}>{adding ? "Choose a saved job" : "Add as a new job"}</Button>

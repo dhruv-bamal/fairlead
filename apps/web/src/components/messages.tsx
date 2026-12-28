@@ -8,7 +8,7 @@ import { addContact, addMessage, removeContact, requestJob, updateMessage, type 
 import type { Contact, Message } from "@/lib/data";
 import { dayLabel, stamp, today } from "@/lib/format";
 import { useGmail } from "./gmail";
-import { Button, Status, Tag } from "./ui";
+import { Button, Status, submits, Tag } from "./ui";
 
 export type Act = (run: () => Promise<Result>, done?: string) => void;
 /** Runs one change, reports the result, then loads the new state before the buttons work again. */
@@ -67,14 +67,14 @@ function Card({ message: m, contacts, act, pending, canSend = true }: { message:
         <Tag className={TONE[m.status]}>{STATE[m.status]}</Tag>
       </header>
       {editing ? (
-        <form className="mt-3 space-y-3" action={(f) => act(async () => {
+        <form className="mt-3 space-y-3" onSubmit={submits((f) => act(async () => {
           const contact_id = String(f.get("contact")) || null;
           const person = contacts.find((c) => c.id === contact_id);
           const body = String(f.get("body"));
           const r = await updateMessage(m.id, { body: person ? body.replaceAll("[name]", person.name.split(" ")[0]!) : body, subject: String(f.get("subject") ?? ""), contact_id });
           if (r.ok) setEditing(false);
           return r;
-        }, "Saved. Approve it again before you send it.")}>
+        }, "Saved. Approve it again before you send it."))}>
           <label className="block space-y-1.5"><span className="text-muted">To</span><ContactSelect contacts={contacts} current={contact} /></label>
           {m.channel === "email" && <label className="block space-y-1.5"><span className="text-muted">Subject</span><input name="subject" defaultValue={m.subject} maxLength={200} className="field" /></label>}
           <Words defaultValue={m.body} limit={m.purpose === "linkedin_note" ? NOTE_LIMIT : null} />
@@ -144,11 +144,11 @@ export function NewMessage({ application, contacts, act, pending }: { applicatio
   const [purpose, setPurpose] = useState<Exclude<Purpose, "follow_up" | "reply">>("cold_email");
   if (!open) return <Button onClick={() => setOpen(true)}>Write a message</Button>;
   return (
-    <form className="space-y-3 rounded-lg border border-line p-3.5" action={(f) => act(async () => {
+    <form className="space-y-3 rounded-lg border border-line p-3.5" onSubmit={submits((f) => act(async () => {
       const r = await addMessage({ application_id: application, purpose, contact_id: String(f.get("contact")) || null, subject: String(f.get("subject") ?? ""), body: String(f.get("body")) });
       if (r.ok) setOpen(false);
       return r;
-    }, "Draft saved")}>
+    }, "Draft saved"))}>
       <label className="block space-y-1.5"><span className="text-muted">Type</span><select value={purpose} onChange={(e) => setPurpose(e.target.value as typeof purpose)} className="field">{Object.entries(PURPOSES).filter(([id]) => id !== "follow_up" && id !== "reply").map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}</select></label>
       <label className="block space-y-1.5"><span className="text-muted">To</span><ContactSelect contacts={contacts} current={null} /></label>
       {PURPOSES[purpose].channel === "email" && <label className="block space-y-1.5"><span className="text-muted">Subject</span><input name="subject" maxLength={200} className="field" /></label>}
@@ -184,12 +184,12 @@ export function NewContact({ company, act, pending }: { company: string; act: Ac
   const [open, setOpen] = useState(false);
   if (!open) return <Button onClick={() => setOpen(true)}>Add a person</Button>;
   return (
-    <form className="mt-2 grid gap-3 rounded-lg border border-line p-3.5 sm:grid-cols-2" action={(f) => act(async () => {
+    <form className="mt-2 grid gap-3 rounded-lg border border-line p-3.5 sm:grid-cols-2" onSubmit={submits((f) => act(async () => {
       const value = (name: string) => String(f.get(name) ?? "");
       const r = await addContact({ company_id: company, name: value("name"), title: value("title"), kind: value("kind") as keyof typeof CONTACT_KINDS, profile_url: value("profile_url"), email: value("email") });
       if (r.ok) setOpen(false);
       return r;
-    }, "Person saved")}>
+    }, "Person saved"))}>
       <label className="space-y-1.5"><span className="text-muted">Name</span><input name="name" required maxLength={120} className="field" /></label>
       <label className="space-y-1.5"><span className="text-muted">Kind</span><select name="kind" defaultValue="recruiter" className="field">{Object.entries(CONTACT_KINDS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       <label className="space-y-1.5 sm:col-span-2"><span className="text-muted">Job title</span><input name="title" maxLength={160} className="field" /></label>
