@@ -26,7 +26,7 @@ A fairlead is the ring on a ship that keeps a line running true. This one does t
 | Interviews and tests: rounds from email or added by you, calendar, preparation with sourced reports kept apart from practice questions, notes on how each went | Working, tested with made-up data. Real Claude prepared two rounds in a trial run |
 | Documents kept with each application | Working, tested |
 | Analytics: totals, funnel, weekly trend, roles, what you did differently, skill gaps, rejections. Percentages need 10 cases and show their range | Working, tested with made-up history |
-| Restore from a backup | Not built yet. See [progress](docs/PROGRESS.md) |
+| Encrypted backup and restore, including uploaded files | Working, tested on a local database |
 
 ![Application plan for a made-up job](docs/images/plan.png)
 

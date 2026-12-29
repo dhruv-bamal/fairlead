@@ -26,7 +26,7 @@ export default async function SettingsPage() {
               })}</tbody></table>
           )}
         </section>
-        <section><h2 className="mb-1 font-semibold">Export</h2><p className="mb-3 text-muted">These files contain personal data. Keep them somewhere private.</p>
+        <section><h2 className="mb-1 font-semibold">Export</h2><p className="mb-3 text-muted">These files contain personal data. Keep them somewhere private. They cannot be put back into Fairlead. For that, run <code className="rounded bg-raised px-1 py-0.5 text-ink">npm run backup</code> on your Mac.</p>
           <div className="flex gap-2">{(["csv", "json"] as const).map((f) => <a key={f} href={`/api/export?format=${f}`} download className="rounded-md border border-line bg-panel px-2.5 py-1.5 hover:bg-raised">{f === "csv" ? "Jobs as CSV" : "Everything as JSON"}</a>)}</div>
         </section>
       </div>

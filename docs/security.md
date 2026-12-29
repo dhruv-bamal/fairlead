@@ -7,7 +7,7 @@
 | Anonymous or any other signed-in user | Nothing. Every table returns no rows |
 | Owner | Read everything, move and annotate applications, edit the profile, approve and track messages, decide what an email changes, add rounds and documents, queue signed requests |
 | Worker | Read what it needs; write only through functions that require a running job. It cannot read your messages, tasks, contacts, emails, interviews or documents tables |
-| Service key | Used once, during setup. It is not stored by the app or the worker |
+| Service key | Used on your Mac during setup, backup and restore. It is read through your Supabase sign-in each time and never stored |
 
 These rules are enforced in the database and covered by `tests/db/access.test.ts`.
 
@@ -32,6 +32,8 @@ These rules are enforced in the database and covered by `tests/db/access.test.ts
 | A fake invitation asks for money or details | A check sets it aside, names the signs and never turns it into an interview. It can miss some, so nothing in the app ever pays, replies or shares details by itself |
 | Your interview notes reach the web | Notes, round names and results go only to the run without web access |
 | A saved document leaks or carries a script | Private storage that only the owner can read, five file types, 10 MB limit, first bytes checked, always sent as a download |
+| A backup file is stolen | It is locked with AES-256-GCM. The key comes from your passphrase through scrypt, so each guess costs about 128 MB of memory. A weak passphrase is still a weak lock |
+| A restore goes wrong halfway | The data is replaced in one database transaction. What was there is saved first, and every row and file is compared afterwards |
 | Script injection or framing | Per-request nonce policy, HTTPS-only links enforced in the database, no framing |
 | Formula injection in CSV exports | Cells starting with formula characters are disarmed |
 
@@ -41,7 +43,9 @@ These rules are enforced in the database and covered by `tests/db/access.test.ts
 - The app stores names, public profile links and public work addresses of people at companies. It stores no phone numbers. Remove a person from the job panel or the Outreach page to hide them.
 - Emails that do not look job-related to the code are never shown to you in Fairlead. Check your inbox too.
 - Anything that runs under your macOS login could ask the Keychain for the Gmail sign-in. Disconnect Gmail if the Mac is lost.
-- The data export lists uploaded resumes and documents but does not contain the files.
+- The data export lists uploaded resumes and documents but does not contain the files. The encrypted backup does.
+- The exported CSV and JSON files are not encrypted. Delete them after use.
+- A lost backup passphrase cannot be recovered.
 - The first bytes of a document are checked, but it is not scanned for viruses. Open files from strangers with care.
 - The session cookie is readable by scripts, because live updates connect from the browser. The script policy is the mitigation.
 - Claude's own page reader fetches pages itself; the guard checks the address first but cannot see redirects it follows.

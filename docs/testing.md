@@ -97,6 +97,17 @@ Everything Claude writes about you comes from here, so errors here spread everyw
    ```
 5. The next morning after 8, look at **Settings** under **Recent runs**. **Expect:** one Daily check, and one reminder in your Gmail if something is due.
 
+## 12. Backup and restore
+
+Do this while the app holds only test data.
+
+1. In the project folder, run `npm run backup` and choose a passphrase. **Expect:** the file's name, and the same number of jobs, resumes and emails as in the app.
+2. Run the check below with a wrong passphrase, then the right one. **Expect:** it is refused, then opens and says nothing was changed.
+   ```bash
+   npm run restore -- "$HOME/Fairlead Backups/<file>.backup" --check
+   ```
+3. In the app, move one job to another stage. Run the same command without `--check` and type `replace`. **Expect:** the job is back in its old stage, and an uploaded resume still downloads.
+
 ## When something goes wrong
 
 Read the last lines of the worker's log. It holds job kinds, times and errors, not your data.
@@ -105,4 +116,4 @@ Read the last lines of the worker's log. It holds job kinds, times and errors, n
 tail -n 40 ~/Library/Logs/Fairlead/worker.log
 ```
 
-There is no way in the app to delete one job. Move test jobs to **Withdrawn**, or clear the data before real use, so they do not distort Analytics.
+There is no way in the app to delete one job. Move test jobs to **Withdrawn**, or clear the data before real use, so they do not distort Analytics. A backup made while the app was empty does that too.

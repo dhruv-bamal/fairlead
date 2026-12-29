@@ -101,4 +101,4 @@ From 8 in the morning in India the worker asks for one check a day. It syncs ema
 - Small companies often have no published interview reports. Preparation then rests on the posting and your profile, and says so.
 - An invitation that gives a time in another time zone is saved without a time, so you set it.
 - Company research sees public pages only, so the recruiter or hiring manager is often not found.
-- Supabase Free pauses a project after a week without activity and has no automatic backups.
+- Supabase Free pauses a project after a week without activity and has no automatic backups. Run `npm run backup` yourself; see [setup](setup.md#backup-and-restore).

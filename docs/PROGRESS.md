@@ -1,20 +1,32 @@
 # Progress
 
-Updated 2026-12-28. Start here when resuming work.
+Updated 2026-12-30. Start here when resuming work.
 
 ## Done
-Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, Gmail sync with a review queue, reply drafts, daily check and reminders, interviews and tests with preparation, documents, a check for fake invitations, analytics, CSV and JSON export, tests, CI, docs.
+Core rules, database and access rules, Mac worker, search, matching, paste a job, vacancy re-check, sign-in, Today, Jobs, Board, Profile, Settings, Resumes, application plans, company research, Outreach, Gmail sync with a review queue, reply drafts, daily check and reminders, interviews and tests with preparation, documents, a check for fake invitations, analytics, CSV and JSON export, encrypted backup and restore, tests, CI, docs.
 
 ## Next, in order
-1. Encrypted backup and restore, including uploaded resume and document files.
+Nothing is planned. Fix what daily use finds.
 
 ## Not verified yet
 - How the Word file looks in Microsoft Word. Its text, headings, bullets and links are tested, but Word is not installed on this Mac.
-- A full search including scoring in one run. Each half has worked with the real Claude, but not yet together.
+- Backup and restore on the hosted project. Both work on the local copy.
 - Gmail: saving a draft in a real mailbox, an email that changes a job by itself there, and whether an added reminder shows a notification on the phone.
 - Adding a job from a real email, and completing it by pasting its posting with the real Claude. Both are tested with made-up data.
 - Preparing a real round on the hosted site, and a real invitation creating its round there. Both work on the local copy.
 - Whether worker activity alone keeps the free Supabase project from pausing.
+
+## Backup and restore, 2026-12-30
+- The real commands were run on the local copy: backup, check, wrong passphrase, refusal, restore over other data.
+- With 60,000 log rows the restore took about 1 second in the database. The server stops a request after 8.
+
+## Full manual test, 2026-12-29
+Every part of the testing guide on the local copy, with a made-up profile, a made-up mailbox, the real Claude and real job sites.
+
+- One search with scoring took 3.5 minutes and saved 7 jobs, 6 of them confirmed open. Every quote marked verified was found on the employer's page by a separate check.
+- A tailored resume took 10 seconds, a plan with company research 97 seconds, an interview preparation about a minute.
+- Fixed: the test platform was read as the hiring company, three pages did not fit a phone, and any other run hid the search button.
+- Open: the "Not found" list in company research is Claude's own text. It once named a person without a source.
 
 ## Fake invitations, 2026-12-28
 The first sync had put six fake emails in the review queue, five of them as interview invitations.

@@ -27,10 +27,31 @@ It asks for three permissions: read email (`gmail.readonly`), create drafts (`gm
 
 For a link to the app in the daily reminder, add `"siteUrl": "https://your-app.example"` to `~/Library/Application Support/Fairlead/config.json`.
 
+## Backup and restore
+
+Supabase's free plan keeps no backups. Once a week, and before any big change, run this in the project folder:
+
+```bash
+npm run backup
+```
+
+It asks for a passphrase and saves one encrypted file in `Fairlead Backups` in your home folder, with everything in the app and every uploaded file. Keep the passphrase in a password manager, because nobody can open the file without it. Copy the file to another disk or a cloud drive.
+
+To see that a backup opens, without changing anything:
+
+```bash
+npm run restore -- "$HOME/Fairlead Backups/<file>.backup" --check
+```
+
+Leave out `--check` to put it back. That **replaces everything in the app**. If the app is not empty, the current data is saved to a second file first and you confirm by typing `replace`. A run that was waiting when the backup was made comes back as cancelled.
+
+For a new Supabase project, do steps 1 to 5 above first, then restore. Your login, the worker's keys, the Claude sign-in and the Gmail sign-in are not in the backup. Setup creates them again.
+
 ## Everyday tasks
 
 | Task | Command |
 |---|---|
+| Back up everything | `npm run backup` |
 | Follow the worker's log | `tail -f ~/Library/Logs/Fairlead/worker.log` |
 | Stop the worker | `launchctl bootout gui/$(id -u)/app.fairlead.worker` |
 | Update the worker after pulling changes | `npm run setup:worker` |
