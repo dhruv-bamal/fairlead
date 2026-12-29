@@ -1,6 +1,6 @@
 "use client";
 import clsx from "clsx";
-import { Briefcase, House, LogOut, Moon, PanelLeft, Settings, SquareKanban, Sun, UserRound } from "lucide-react";
+import { Briefcase, CalendarDays, ChartNoAxesColumn, FileText, House, Inbox, LogOut, Moon, PanelLeft, Send, Settings, SquareKanban, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -12,11 +12,16 @@ const LINKS = [
   ["/", "Today", House],
   ["/jobs", "Jobs", Briefcase],
   ["/board", "Board", SquareKanban],
+  ["/inbox", "Inbox", Inbox],
+  ["/outreach", "Outreach", Send],
+  ["/interviews", "Interviews", CalendarDays],
+  ["/analytics", "Analytics", ChartNoAxesColumn],
+  ["/resumes", "Resumes", FileText],
   ["/profile", "Profile", UserRound],
   ["/settings", "Settings", Settings],
 ] as const;
 
-export function Sidebar({ startOpen }: { startOpen: boolean }) {
+export function Sidebar({ startOpen, review }: { startOpen: boolean; review: number }) {
   const [open, setOpen] = useState(startOpen);
   const path = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
@@ -34,7 +39,7 @@ export function Sidebar({ startOpen }: { startOpen: boolean }) {
       <nav aria-label="Main" className="space-y-0.5">
         {LINKS.map(([href, label, Icon]) => {
           const active = href === "/" ? path === "/" : path.startsWith(href);
-          return <Link key={href} href={href} aria-current={active ? "page" : undefined} title={open ? undefined : label} className={clsx(row, active ? "bg-raised font-medium" : "text-muted hover:bg-raised hover:text-ink")}><Icon size={16} className="shrink-0" aria-hidden /><span className={open ? "" : "sr-only"}>{label}</span></Link>;
+          return <Link key={href} href={href} aria-current={active ? "page" : undefined} title={open ? undefined : label} className={clsx(row, active ? "bg-raised font-medium" : "text-muted hover:bg-raised hover:text-ink")}><Icon size={16} className="shrink-0" aria-hidden /><span className={open ? "" : "sr-only"}>{label}</span>{href === "/inbox" && review > 0 && <span className={clsx("text-xs tabular-nums", open ? "ml-auto" : "sr-only")}>{review}<span className="sr-only"> to review</span></span>}</Link>;
         })}
       </nav>
       <div className="mt-auto space-y-0.5 text-muted">

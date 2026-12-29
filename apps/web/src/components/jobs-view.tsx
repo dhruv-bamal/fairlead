@@ -1,5 +1,5 @@
 "use client";
-import { ROLE_FAMILIES, stageLabel, type RoleFamily } from "@fairlead/core";
+import { OLD_POSTING_DAYS, postingAge, ROLE_FAMILIES, stageLabel, type RoleFamily } from "@fairlead/core";
 import { Search } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -27,7 +27,7 @@ const FILTERS = {
   place: ["Location", [["ncr", "Delhi NCR"], ["bengaluru", "Bengaluru"], ["remote", "Remote"], ["other", "Elsewhere"]], (j: Job, v: string) => place(j) === v],
   pay: ["Pay", [["25", "₹25k+/mo"], ["50", "₹50k+/mo"], ["67", "₹8 LPA+"], ["125", "₹15 LPA+"], ["none", "Not stated"]], (j: Job, v: string) => { const m = monthlyInr(j); return v === "none" ? m == null : m != null && m >= Number(v) * 1000 - 400; }],
   exp: ["Experience", [["0", "No experience"], ["1", "Up to 1 year"], ["none", "Not stated"]], (j: Job, v: string) => (v === "none" ? j.experience_min_years == null : j.experience_min_years != null && j.experience_min_years <= Number(v))],
-  ppo: ["PPO", [["yes", "Offered"], ["unknown", "Not stated"]], (j: Job, v: string) => j.ppo === v],
+  ppo: ["PPO", [["yes", "Possible"], ["unknown", "Not stated"]], (j: Job, v: string) => j.ppo === v],
   posted: ["Posted", [["7", "Last 7 days"], ["30", "Last 30 days"], ["none", "Not stated"]], (j: Job, v: string) => (v === "none" ? !j.posted_on : !!j.posted_on && j.posted_on >= daysAgo(Number(v)))],
 } as const satisfies Record<string, readonly [string, readonly (readonly [string, string])[], (j: Job, v: string) => boolean]>;
 type FilterId = keyof typeof FILTERS;
@@ -69,7 +69,7 @@ export function JobsView({ jobs, profileVersion }: { jobs: Job[]; profileVersion
         words.every((w) => `${j.title} ${j.company.name} ${j.location} ${j.skills.join(" ")}`.toLowerCase().includes(w)),
     );
   }, [jobs, view, filters, text]);
-  const unscored = jobs.filter((j) => j.vacancy !== "closed" && VIEWS.fresh![1](j) && (!j.match || (profileVersion != null && j.match.profile_version < profileVersion))).slice(0, 15);
+  const unscored = jobs.filter((j) => j.apply_url && j.vacancy !== "closed" && VIEWS.fresh![1](j) && (!j.match || (profileVersion != null && j.match.profile_version < profileVersion))).slice(0, 15);
   const filtered = !!text || Object.values(filters).some(Boolean);
 
   return (
@@ -110,6 +110,7 @@ export function JobsView({ jobs, profileVersion }: { jobs: Job[]; profileVersion
                     {j.employment_type !== "unknown" && <span>{word(j.employment_type)}</span>}
                     {pay(j) && <span className="text-ink">{pay(j)}</span>}
                     {j.ppo === "yes" && <span>PPO</span>}
+                    {(postingAge(j.posted_on, today()) ?? 0) > OLD_POSTING_DAYS && <span className="text-warn">Posted {postingAge(j.posted_on, today())} days ago</span>}
                     {j.role_family !== "other" && <span>{ROLE_FAMILIES[j.role_family as RoleFamily]}</span>}
                   </span>
                 </span>

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from
 import { toast } from "sonner";
 import { cancelJob, requestJob } from "@/lib/actions";
 import type { Agent, AgentEvent } from "@/lib/data";
-import { stamp, timeLabel } from "@/lib/format";
+import { JOB_NAMES, stamp, timeLabel } from "@/lib/format";
 import { browserDb } from "@/lib/supabase-browser";
 import { ImportDialog } from "./import-dialog";
 import { Button } from "./ui";
@@ -53,9 +53,9 @@ export function SearchPanel({ agent }: { agent: Agent }) {
         </div>
         <div className="flex gap-2">
           <Button onClick={() => setImporting(true)}><ClipboardPaste size={14} aria-hidden /> Paste a job</Button>
-          {active ? (
-            <Button onClick={() => start(async () => void (await cancelJob(latest.id)))} disabled={pending}>Stop</Button>
-          ) : (
+          {active && <Button onClick={() => start(async () => void (await cancelJob(latest.id)))} disabled={pending}>Stop</Button>}
+          {/* Another kind of run, such as reading email, does not block a search. It waits its turn. */}
+          {!(active && latest.kind === "discover") && (
             <Button tone="primary" onClick={search} disabled={pending || agent.profileVersion == null} title={agent.profileVersion == null ? "Add your profile first" : undefined}><Search size={14} aria-hidden /> Search jobs</Button>
           )}
         </div>
@@ -88,10 +88,11 @@ function Activity({ agent, active }: { agent: Agent; active: boolean }) {
   }, [active, events.length]);
 
   const found = Number(job.summary.found ?? events.filter((e) => e.kind === "found").length);
+  const last = events.findLast((e) => e.kind === "stage")?.message;
   const headline = {
     queued: "Waiting for your Mac",
-    running: events.findLast((e) => e.kind === "stage")?.message ?? "Starting",
-    succeeded: job.kind === "discover" || job.kind === "import" ? `Found ${found} new ${found === 1 ? "job" : "jobs"}` : "Finished",
+    running: last ?? "Starting",
+    succeeded: job.kind === "discover" || job.kind === "import" ? `Found ${found} new ${found === 1 ? "job" : "jobs"}` : `${JOB_NAMES[job.kind] ?? "Run"}: ${last ?? "finished"}`,
     failed: job.error ?? "The run stopped early",
     cancelled: job.error ?? "Stopped",
   }[job.status];

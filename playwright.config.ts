@@ -10,6 +10,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: [["list"]],
   // Locally this starts a separate, empty Chrome profile. CI uses the bundled browser.
-  use: { ...(!process.env.CI && { channel: "chrome" }), baseURL: base, viewport: { width: 1440, height: 900 }, trace: "retain-on-failure" },
+  // Without Chrome, set E2E_BROWSER to the program file of another Chromium browser, such as Brave.
+  use: { ...(!process.env.CI && (process.env.E2E_BROWSER ? { launchOptions: { executablePath: process.env.E2E_BROWSER } } : { channel: "chrome" })), baseURL: base, viewport: { width: 1440, height: 900 }, trace: "retain-on-failure" },
   webServer: { command: "npm run start -w @fairlead/web", url: `${base}/login`, reuseExistingServer: !process.env.CI, timeout: 60_000 },
 });

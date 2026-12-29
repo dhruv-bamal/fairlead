@@ -1,5 +1,5 @@
 import {
-  checkAtsVacancy, companyKey, dedupeKey, gradeEvidence, looksClosed, opportunityClaim, parseAtsUrl,
+  checkAtsVacancy, companyKey, dedupeKey, findPpo, gradeEvidence, looksClosed, opportunityClaim, parseAtsUrl,
   type EvidenceField, type Posting,
 } from "@fairlead/core";
 import { canonicalUrl, checkFetchUrl } from "@fairlead/core/urls";
@@ -43,9 +43,10 @@ export async function checkVacancy(ctx: Pick<JobContext, "getJson" | "getPageTex
 /** Handles one posting submitted by Claude: check it, grade it, save it, and say what happened. */
 export function createRecorder(
   ctx: JobContext,
-  opts: { target: number; known?: Map<string, Posting>; pasted?: { url: string; text: string }; sourceKind: "board" | "web" | "manual" },
+  opts: { target: number; known?: Map<string, Posting>; pasted?: { url: string; text: string; opportunity_id?: string }; sourceKind: "board" | "web" | "manual" },
 ) {
   const added: string[] = [];
+  const pages = new Map<string, string>();
   const record = async (input: unknown): Promise<string> => {
     if (added.length >= opts.target) return "Target reached. Stop now.";
     const parsed = opportunityClaim.safeParse(input);
@@ -70,7 +71,10 @@ export function createRecorder(
       if (posting.location) authoritative.push("location");
       if (posting.postedOn) authoritative.push("posted_on");
     }
-    const evidence = gradeEvidence(claim, opts.pasted?.text ?? checked.page ?? known?.description ?? null, authoritative);
+    const page = opts.pasted?.text ?? checked.page ?? known?.description ?? null;
+    const ppo = claim.ppo === "unknown" && page ? findPpo(page) : null;
+    if (ppo) claim = { ...claim, ppo: "yes", quotes: { ...claim.quotes, ppo } };
+    const evidence = gradeEvidence(claim, page, authoritative);
     const externalId = posting?.externalId ?? null;
     const { quotes: _quotes, company_summary, company_stage, ...fields } = claim;
     const result = await call<{ id: string; outcome: "new" | "duplicate" }>(ctx.db, "record_opportunity", {
@@ -86,6 +90,7 @@ export function createRecorder(
         vacancy: checked.vacancy,
         verification_note: checked.note,
         source_kind: opts.sourceKind,
+        fill: opts.pasted?.opportunity_id ?? null,
       },
     });
     if (result.outcome === "duplicate") {
@@ -93,6 +98,7 @@ export function createRecorder(
       return "Already saved earlier. Look for a different posting.";
     }
     added.push(result.id);
+    if (page) pages.set(result.id, page);
     ctx.emit("found", `${label} (${checked.vacancy})`, claim.apply_url);
     if (externalId) {
       const [ats, slug] = externalId.split(":");
@@ -100,5 +106,5 @@ export function createRecorder(
     }
     return added.length >= opts.target ? "Saved. Target reached. Stop now." : `Saved (${checked.vacancy}). ${opts.target - added.length} more at most.`;
   };
-  return { record, added };
+  return { record, added, pages };
 }

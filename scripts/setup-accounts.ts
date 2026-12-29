@@ -8,12 +8,10 @@ import { createClient } from "@supabase/supabase-js";
 import { HOME_DIR, readSecret } from "../apps/worker/src/config.ts";
 import { ask } from "./ask.ts";
 import { saveSecret } from "./keychain.ts";
+import { findProject } from "./project.ts";
 
-const supabaseUrl = (await ask("Supabase project URL (https://….supabase.co)")).replace(/\/+$/, "");
-if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabaseUrl)) throw new Error("That does not look like a Supabase project URL.");
-const supabaseKey = await ask("Publishable key (sb_publishable_…)");
-if (!supabaseKey.startsWith("sb_publishable_")) throw new Error("Use the publishable key here, not the secret one.");
-const secretKey = await ask("Secret key (sb_secret_…, hidden while you type)", { hidden: true });
+const { supabaseUrl, supabaseKey, secretKey } = findProject();
+console.log(`Supabase project: ${supabaseUrl}\n`);
 const email = await ask("Your sign-in email");
 const password = await ask("Choose a password, at least 12 characters (hidden)", { hidden: true });
 if (password.length < 12) throw new Error("Use at least 12 characters.");

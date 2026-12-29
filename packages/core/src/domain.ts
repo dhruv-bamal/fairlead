@@ -87,10 +87,21 @@ export const jobRequest = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("discover"), params: z.object({ target: z.number().int().min(1).max(10) }) }),
   z.object({
     kind: z.literal("import"),
-    params: z.object({ url: z.url({ protocol: /^https$/ }).max(1000), text: z.string().trim().min(80).max(15000) }),
+    params: z.object({ url: z.url({ protocol: /^https$/ }).max(1000), text: z.string().trim().min(80).max(15000), opportunity_id: z.uuid().optional() }),
   }),
   z.object({ kind: z.literal("match"), params: z.object({ opportunity_ids: z.array(z.uuid()).min(1).max(15) }) }),
   z.object({ kind: z.literal("verify"), params: z.object({ opportunity_ids: z.array(z.uuid()).min(1).max(50) }) }),
+  z.object({
+    kind: z.literal("resume"),
+    params: z.union([z.strictObject({ opportunity_id: z.uuid() }), z.strictObject({ role_family: z.enum(["applied_ai", "ai_engineer", "forward_deployed", "backend"]) })]),
+  }),
+  z.object({ kind: z.literal("dossier"), params: z.strictObject({ opportunity_id: z.uuid() }) }),
+  z.object({ kind: z.literal("strategy"), params: z.strictObject({ opportunity_id: z.uuid() }) }),
+  z.object({ kind: z.literal("prepare"), params: z.strictObject({ interview_id: z.uuid() }) }),
+  z.object({ kind: z.literal("mail"), params: z.strictObject({}) }),
+  z.object({ kind: z.literal("reply"), params: z.strictObject({ email_id: z.uuid() }) }),
+  z.object({ kind: z.literal("gmail_draft"), params: z.strictObject({ message_id: z.uuid() }) }),
+  z.object({ kind: z.literal("daily"), params: z.strictObject({}) }),
 ]);
 export type JobRequest = z.infer<typeof jobRequest>;
 

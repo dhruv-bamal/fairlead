@@ -4,13 +4,13 @@ import {
 } from "@fairlead/core";
 import { privateTokens } from "@fairlead/core";
 import { canonicalUrl } from "@fairlead/core/urls";
-import { MODELS } from "../claude.ts";
+import { MODELS, QuotaError } from "../claude.ts";
 import type { JobContext } from "../context.ts";
 import { call } from "../db.ts";
 import { pool } from "../fetch.ts";
 import { errorText } from "../log.ts";
 import { extractSystem, researchSystem, untrusted } from "../prompts.ts";
-import { matchOpportunities } from "./match.ts";
+import { matchOpportunities, type Pages } from "./match.ts";
 import { createRecorder } from "./record.ts";
 
 const MAX_CANDIDATES = 24;
@@ -64,6 +64,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
   const brief = discoveryBrief(profile);
   const secrets = privateTokens(profile);
   const added: string[] = [];
+  const pages: Pages = new Map();
   const shared = {
     secrets, signal: ctx.signal, onQuota: ctx.onQuota,
     onActivity: (kind: "search" | "fetch", message: string, url?: string) => ctx.emit(kind, message, url),
@@ -80,7 +81,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
         known: new Map(candidates.map((p) => [canonicalUrl(p.url), p])),
         sourceKind: "board",
       });
-      const list = candidates.map((p) => ({ apply_url: p.url, title: p.title, location: p.location, posted_on: p.postedOn, text: p.description.slice(0, 3500) }));
+      const list = candidates.map((p) => ({ apply_url: p.url, title: p.title, location: p.location, posted_on: p.postedOn, text: p.description.slice(0, 6000) }));
       try {
         const run = await ctx.runClaude({
           ...shared, model: MODELS.extract, system: extractSystem, maxTurns: 14, onRecord: fromBoards.record,
@@ -89,6 +90,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
         ctx.usage.push(run.usage);
       } finally {
         added.push(...fromBoards.added);
+        for (const [id, text] of fromBoards.pages) pages.set(id, text);
       }
     }
 
@@ -106,6 +108,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
         ctx.usage.push(run.usage);
       } finally {
         added.push(...fromWeb.added);
+        for (const [id, text] of fromWeb.pages) pages.set(id, text);
       }
     }
   } catch (e) {
@@ -115,7 +118,11 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
     ctx.emit("error", errorText(e));
   }
 
-  if (added.length && !ctx.signal.aborted) await matchOpportunities(ctx, { opportunity_ids: added });
+  if (added.length && !ctx.signal.aborted) {
+    await matchOpportunities(ctx, { opportunity_ids: added }, pages).catch((e) => {
+      throw e instanceof QuotaError ? e : new Error(`Found and saved ${added.length} ${added.length === 1 ? "job" : "jobs"}, but scoring failed: ${errorText(e)}`);
+    });
+  }
   if (problem) throw problem;
   return { found: added.length, target };
 }

@@ -6,9 +6,11 @@ import { HOME_DIR } from "./config.ts";
 import { createGuard, RECORD_TOOL, type Limits } from "./guard.ts";
 
 /** Cheapest model that does each step well. Research needs judgement across many tool calls. */
-export const MODELS = { extract: "haiku", research: "sonnet", match: "sonnet" } as const;
+export const MODELS = { extract: "haiku", research: "sonnet", match: "sonnet", tailor: "sonnet", dossier: "sonnet", strategy: "sonnet", prepare: "sonnet", mail: "haiku", reply: "sonnet" } as const;
 
 export type Usage = { model: string; turns: number; input_tokens: number; output_tokens: number };
+/** summary is the search tool's own wording about all its results, so it is weaker than words from a page. */
+export type SearchHit = { url: string; title: string; text: string; summary?: string };
 export type RunOptions = {
   model: string;
   system: string;
@@ -20,6 +22,8 @@ export type RunOptions = {
   schema?: z.ZodType;
   onActivity?: (kind: "search" | "fetch", message: string, url?: string) => void;
   onDenied?: (tool: string, reason: string) => void;
+  /** Raw search results, so code can check that a person or page was really found. */
+  onHits?: (hits: SearchHit[]) => void;
   onQuota?: (info: SDKRateLimitInfo) => void;
   signal?: AbortSignal;
 };
@@ -30,6 +34,15 @@ export class QuotaError extends Error {
   constructor(readonly resetsAt: number | null) {
     super(`Claude usage limit reached.${resetsAt ? ` It resets at ${new Date(resetsAt * 1000).toISOString()}.` : ""}`);
   }
+}
+
+/** Reads the search tool's own output. Anything in an unexpected shape is ignored. */
+export function searchHits(response: unknown): SearchHit[] {
+  const results = (response as { results?: unknown } | null)?.results;
+  const list = Array.isArray(results) ? results : [];
+  const summary = list.filter((r) => typeof r === "string").join("\n").slice(0, 20_000);
+  return list.flatMap((r) => (Array.isArray(r?.content) ? r.content : [])).flatMap((h) =>
+    typeof h?.url === "string" && typeof h?.title === "string" ? [{ url: h.url, title: h.title, text: typeof h.snippet === "string" ? h.snippet.slice(0, 20_000) : "", summary }] : []);
 }
 
 export const makeRunClaude =
@@ -81,8 +94,12 @@ export const makeRunClaude =
             }),
           },
         }),
-        ...(o.schema && { outputFormat: { type: "json_schema" as const, schema: z.toJSONSchema(o.schema, { io: "input" }) as Record<string, unknown> } }),
+        // Claude's program only understands draft 7. Zod writes a newer draft unless told otherwise.
+        ...(o.schema && { outputFormat: { type: "json_schema" as const, schema: z.toJSONSchema(o.schema, { io: "input", target: "draft-7" }) as Record<string, unknown> } }),
         hooks: {
+          PostToolUse: [
+            { hooks: [async (input) => { if (input.hook_event_name === "PostToolUse" && input.tool_name === "WebSearch") o.onHits?.(searchHits(input.tool_response)); return {}; }] },
+          ],
           PreToolUse: [
             {
               hooks: [

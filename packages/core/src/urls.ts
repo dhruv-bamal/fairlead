@@ -1,22 +1,10 @@
 import { isIP } from "node:net";
-
-const TRACKING = /^(utm_.*|gh_src|lever-.*|ref|refid|referrer|source|src|trk|trackingid|fbclid|gclid|mc_.*)$/i;
+export { canonicalUrl } from "./canonical.ts";
 
 /** Sites whose terms bar automated access. We keep links to them but never fetch them. */
-const NO_FETCH = ["linkedin.com", "wellfound.com", "angel.co", "glassdoor.com", "glassdoor.co.in", "indeed.com", "naukri.com"];
+const NO_FETCH = ["linkedin.com", "wellfound.com", "angel.co", "glassdoor.com", "glassdoor.co.in", "indeed.com", "naukri.com", "ambitionbox.com"];
 
 const onDomain = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
-
-export function canonicalUrl(raw: string): string {
-  const url = new URL(raw);
-  url.hash = "";
-  url.protocol = "https:";
-  url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
-  for (const key of [...url.searchParams.keys()]) if (TRACKING.test(key)) url.searchParams.delete(key);
-  url.searchParams.sort();
-  url.pathname = url.pathname.replace(/\/(apply|application)\/?$/i, "").replace(/\/+$/, "") || "/";
-  return url.toString().replace(/\/$/, "");
-}
 
 export function isPrivateAddress(ip: string): boolean {
   const v = ip.toLowerCase();

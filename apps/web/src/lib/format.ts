@@ -1,4 +1,4 @@
-import type { Job } from "./data";
+import type { Job, Round } from "./data";
 
 const TZ = "Asia/Kolkata";
 export const today = (at = new Date()) => at.toLocaleDateString("en-CA", { timeZone: TZ });
@@ -23,6 +23,15 @@ export function monthlyInr(job: Pick<Job, "comp_min" | "comp_max" | "comp_curren
   if (top == null || job.comp_currency !== "INR") return null;
   return job.comp_period === "year" ? top / 12 : top;
 }
+
+/** "15:30:00" as 3:30 pm. */
+export const clockLabel = (time: string) => { const [h, m] = time.split(":").map(Number) as [number, number]; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`; };
+export const weekdayLabel = (day: string) => new Date(`${day}T00:00:00+05:30`).toLocaleDateString("en-IN", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
+/** The day and time of an interview, or the last moment for a test. */
+export const whenLabel = (r: Pick<Round, "kind" | "on_date" | "at_time">) =>
+  r.on_date ? `${r.kind === "assessment" ? "Finish by " : ""}${weekdayLabel(r.on_date)}${r.at_time ? `, ${clockLabel(r.at_time)}` : ""}` : "No date yet";
+/** What each kind of work on the Mac is called. */
+export const JOB_NAMES: Record<string, string> = { discover: "Search", import: "Pasted job", match: "Scoring", verify: "Vacancy check", resume: "Resume", dossier: "Company research", strategy: "Application plan", prepare: "Interview preparation", mail: "Email sync", reply: "Reply draft", gmail_draft: "Copy to Gmail", daily: "Daily check" };
 
 const WORDS: Record<string, string> = {
   internship: "Internship", full_time: "Full-time", contract: "Contract", onsite: "On-site", hybrid: "Hybrid", remote: "Remote",

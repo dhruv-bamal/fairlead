@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { JobRequest } from "@fairlead/core";
+import { dossierClaim, repairClaim, strategyClaim, type JobRequest } from "@fairlead/core";
 import { signJob } from "@fairlead/core/signing";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { QuotaError, type RunClaude, type RunOptions } from "../../apps/worker/src/claude.ts";
@@ -148,4 +148,183 @@ it("marks a saved job closed when the employer removes it", async () => {
   await enqueue({ kind: "verify", params: { opportunity_ids: [o.id] } });
   await processOne(worker, config, { ...net, getJson: async () => ({ status: 200, body: { jobs: [{ id: "other", title: "X", jobUrl: "https://jobs.ashbyhq.com/acme/other" }] } }) });
   expect((await owner.from("opportunities").select("vacancy").single()).data?.vacancy).toBe("closed");
+});
+
+it("keeps the jobs and says so when scoring fails, then scores them on request and fills in a missed PPO", async () => {
+  const works = fakeClaude([]);
+  const id = await enqueue({ kind: "discover", params: { target: 5 } });
+  await processOne(worker, config, { ...net, runClaude: async (o) => { if (o.schema) throw new Error("bad option"); return works(o); } });
+  expect(await job(id)).toMatchObject({ status: "failed", error: "Found and saved 1 job, but scoring failed: bad option" });
+  const o = (await owner.from("opportunities").select("id, ppo").single()).data!;
+  expect(o.ppo).toBe("unknown");
+
+  const posting = { ...board.jobs[0]!, descriptionPlain: "Six months. Potential Pre-Placement Offer (PPO) based on performance." };
+  const again = await enqueue({ kind: "match", params: { opportunity_ids: [o.id] } });
+  await processOne(worker, config, { ...net, getJson: async () => ({ status: 200, body: { jobs: [posting] } }), runClaude: works });
+  expect(await job(again)).toMatchObject({ status: "succeeded", summary: { scored: 1 } });
+  const after = (await owner.from("opportunities").select("ppo, evidence, vacancy, matches(score)").single()).data!;
+  expect(after).toMatchObject({ ppo: "yes", vacancy: "open", evidence: { ppo: { status: "verified", source_url: "https://jobs.ashbyhq.com/acme/live-1" } } });
+  expect(after.matches).toHaveLength(1);
+});
+
+describe("tailored resumes", () => {
+  const FACT = "Built a link shortener with 8 endpoints.";
+  const rich = { ...PROFILE, summary: "Final-year student.", projects: [{ name: "Shortener", stack: "Python", bullets: [FACT, "Added login."] }], links: [{ label: "GitHub", url: "https://github.com/asha-codes" }] };
+  const choice = { headline: "", summary: "Final-year student.", skills: [{ id: "s0", items: ["Python"] }], experience: [], achievements: [], certifications: [], wanted_terms: ["Python", "LangGraph"], notes: ["You lead with the API project."],
+    projects: [{ id: "p0", bullets: [{ id: "p0.0", text: "Built a LangGraph platform with 50 endpoints for customers." }, { id: "p0.1", text: "Added a login." }] }] };
+  const saved = async () => {
+    await enqueue({ kind: "discover", params: { target: 5 } });
+    await processOne(worker, config, { ...net, runClaude: fakeClaude([]) });
+    return (await owner.from("opportunities").select("id").single()).data!.id as string;
+  };
+  beforeEach(async () => { await admin.from("profile").upsert({ id: true, data: rich }); });
+
+  it("saves a version for the job, throws out invented claims, and sends Claude no contact details", async () => {
+    const opportunity_id = await saved();
+    const seen: RunOptions[] = [];
+    const runClaude: RunClaude = async (o) => { seen.push(o); return { usage, output: choice }; };
+    for (const n of [1, 2]) {
+      const id = await enqueue({ kind: "resume", params: { opportunity_id } });
+      await processOne(worker, config, { ...net, runClaude });
+      expect(await job(id)).toMatchObject({ status: "succeeded", summary: { rewritten: 1, returned: 1 } });
+      const r = (await owner.from("resumes").select("*").eq("version", n).single()).data!;
+      expect(r).toMatchObject({ kind: "job", author: "claude", opportunity_id, title: "Acme, AI Engineer Intern", content: { name: "Asha Example", email: "asha.example@mail.test" } });
+      expect(r.content.projects[0].bullets).toEqual([{ text: FACT, source: FACT }, { text: "Added a login.", source: "Added login." }]);
+      expect(r.detail).toMatchObject({ matched_terms: ["Python"], missing_terms: ["LangGraph"] });
+    }
+    expect(seen[0]!.web).toBeUndefined();
+    expect(seen[0]!.prompt).toContain("Open to 2027 graduates");
+    for (const secret of ["Asha", "mail.test", "90000", "asha-codes"]) expect(seen[0]!.prompt).not.toContain(secret);
+  });
+  it("makes one for a kind of role without a posting", async () => {
+    const id = await enqueue({ kind: "resume", params: { role_family: "backend" } });
+    await processOne(worker, config, { ...net, runClaude: async () => ({ usage, output: choice }) });
+    expect((await job(id)).status).toBe("succeeded");
+    expect((await owner.from("resumes").select("kind, title, role_family").single()).data).toEqual({ kind: "role", title: "Backend roles", role_family: "backend" });
+  });
+  it("spends nothing on a job that has closed", async () => {
+    const opportunity_id = await saved();
+    let calls = 0;
+    const id = await enqueue({ kind: "resume", params: { opportunity_id } });
+    await processOne(worker, config, { ...net, getJson: async () => ({ status: 200, body: { jobs: [{ id: "other", title: "X", jobUrl: "https://jobs.ashbyhq.com/acme/other" }] } }), runClaude: async () => { calls++; return { usage, output: choice }; } });
+    expect(await job(id)).toMatchObject({ status: "failed", error: "This job has closed, so no resume was made." });
+    expect(calls).toBe(0);
+  });
+});
+
+describe("company research and application plan", () => {
+  const rich = { ...PROFILE, projects: [{ name: "Shortener", stack: "Python", bullets: ["Built a link shortener with 8 endpoints."] }], links: [{ label: "GitHub", url: "https://github.com/asha-codes" }] };
+  const about = "https://acme.example/about";
+  const research = {
+    facts: [
+      { topic: "business", text: "Acme sells call agents.", quote: "Acme sells call agents to banks", source_url: about },
+      { topic: "red_flags", text: "Acme is being sued.", quote: "a lawsuit was filed", source_url: about },
+    ],
+    people: [
+      { name: "Ravi Kumar", title: "Founder", kind: "founder", profile_url: null, email: "ravi@acme.example", source_url: about },
+      { name: "Invented Person", title: "Recruiter", kind: "recruiter", profile_url: null, email: null, source_url: about },
+      { name: "Meera Shah", title: "Talent", kind: "recruiter", profile_url: "https://www.linkedin.com/in/meera-s", email: null, source_url: "https://www.linkedin.com/in/meera-s" },
+    ],
+    not_found: ["Interview process"],
+  };
+  const body = "I built a link shortener with 8 endpoints. Would you consider a 2027 graduate?";
+  const strategy = (id: string | null, text = body) => ({
+    routes: [{ route: "founder_outreach", why: "Small team" }], summary: "Write to the founder first.", risks: [],
+    steps: [{ text: "Send the email", kind: "message", in_days: 0 }, { text: "Apply on the site", kind: "apply", in_days: 1 }],
+    messages: [{ purpose: "cold_email", contact_id: id, subject: "AI Engineer Intern", body: text, follow_up: "Is the role still open?", follow_up_in_days: 5 }],
+  });
+  const pages = { ...net, getPageText: async (url: string) => (url === about ? { status: 200, text: "Acme sells call agents to banks. Founder: Ravi Kumar, ravi@acme.example", links: [] } : { status: 404, text: "" }) };
+  const brain = (seen: RunOptions[], drafts: string[] = [body]): RunClaude => async (o) => {
+    seen.push(o);
+    if (o.schema === dossierClaim) {
+      o.onHits?.([{ url: "https://www.linkedin.com/in/meera-s?trk=1", title: "Meera Shah - Talent at Acme", text: "" }]);
+      return { usage, output: research };
+    }
+    if (o.schema === repairClaim) return { usage, output: { messages: [{ index: 0, subject: "AI Engineer Intern", body: drafts[1], follow_up: "Is the role still open?" }] } };
+    return { usage, output: strategy(o.prompt.match(/"id": "([0-9a-f-]{36})",\s+"kind": "founder"/)?.[1] ?? o.prompt.match(/"id": "([0-9a-f-]{36})"/)?.[1] ?? null, drafts[0]) };
+  };
+  const shortlisted = async (stage = "shortlisted") => {
+    await enqueue({ kind: "discover", params: { target: 5 } });
+    await processOne(worker, config, { ...net, runClaude: fakeClaude([]) });
+    const { data } = await owner.from("opportunities").select("id").single();
+    await owner.from("applications").update({ stage }).eq("opportunity_id", data!.id);
+    return data!.id as string;
+  };
+  const plan = async (opportunity_id: string, runClaude: RunClaude) => {
+    const id = await enqueue({ kind: "strategy", params: { opportunity_id } });
+    await processOne(worker, config, { ...pages, runClaude });
+    return { result: await job(id), log: await events(id) };
+  };
+  beforeEach(async () => { await admin.from("profile").upsert({ id: true, data: rich }); });
+
+  it("saves traced research, a dated plan and drafts, and keeps you out of the web run", async () => {
+    const opportunity = await shortlisted();
+    const seen: RunOptions[] = [];
+    const { result, log } = await plan(opportunity, brain(seen));
+    expect(result).toMatchObject({ status: "succeeded", summary: { steps: 2, drafts: 1, marked: 0 } });
+    const [web, planner] = seen;
+    expect([!!web!.web, !!planner!.web, seen.length]).toEqual([true, false, 2]);
+    for (const secret of ["Asha", "mail.test", "90000", "asha-codes", "Shortener", "2027 grad"]) expect(web!.prompt.replace("Open to 2027 graduates", "")).not.toContain(secret);
+    for (const secret of ["Asha", "mail.test", "90000", "asha-codes"]) expect(planner!.prompt).not.toContain(secret);
+    expect(web!.secrets).toContain("asha example");
+
+    const { data: c } = await owner.from("companies").select("dossier").single();
+    expect(c!.dossier).toMatchObject({ facts: [{ topic: "business", status: "verified" }], dropped: 2 });
+    const people = (await owner.from("contacts").select("name, email, status, profile_url").order("name")).data;
+    expect(people).toEqual([
+      { name: "Meera Shah", email: null, status: "estimated", profile_url: "https://www.linkedin.com/in/meera-s" },
+      { name: "Ravi Kumar", email: "ravi@acme.example", status: "verified", profile_url: null },
+    ]);
+    expect(log.filter((e) => e.kind === "rejected").map((e) => e.message).join()).toMatch(/sued.*Invented Person/);
+    const messages = (await owner.from("outreach").select("purpose, status, body, contacts(name)").order("created_at")).data!;
+    expect(messages).toHaveLength(2);
+    expect(messages.find((m) => m.purpose === "cold_email")).toMatchObject({ status: "draft", body: `Hi Ravi,\n\n${body}\n\nBest regards,\nAsha Example\nhttps://github.com/asha-codes`, contacts: { name: "Ravi Kumar" } });
+    expect((await owner.from("application_tasks").select("text")).data).toHaveLength(2);
+  });
+  it("reuses recent research instead of paying for it again", async () => {
+    const opportunity = await shortlisted();
+    await plan(opportunity, brain([]));
+    const seen: RunOptions[] = [];
+    await plan(opportunity, brain(seen));
+    expect(seen.map((o) => o.schema === strategyClaim)).toEqual([true]);
+  });
+  it("asks once for a rewrite, then marks what is still not supported", async () => {
+    const opportunity = await shortlisted();
+    const seen: RunOptions[] = [];
+    const fixed = await plan(opportunity, brain(seen, ["I built systems for 5,000 customers.", body]));
+    expect(seen.map((o) => o.schema)).toEqual([dossierClaim, strategyClaim, repairClaim]);
+    expect(fixed.result.summary).toMatchObject({ marked: 0 });
+    const stubborn = await plan(opportunity, brain([], ["I built systems for 5,000 customers.", "I built systems for 9,000 customers."]));
+    expect(stubborn.result).toMatchObject({ status: "succeeded", summary: { marked: 1 } });
+    const { data } = await owner.from("outreach").select("flags").eq("purpose", "cold_email").eq("status", "draft").single();
+    expect(data!.flags).toEqual([{ line: "I built systems for 9,000 customers.", reason: "The number 9000 is not in your profile here" }]);
+  });
+  it("still makes a plan when research fails, and says so", async () => {
+    const opportunity = await shortlisted();
+    const ok = brain([]);
+    const { result, log } = await plan(opportunity, async (o) => { if (o.web) throw new Error("network down"); return ok(o); });
+    expect(result.status).toBe("succeeded");
+    expect(log.map((e) => e.message).join()).toContain("based on the posting only");
+    expect((await owner.from("strategies").select("detail").single()).data!.detail).toMatchObject({ researched: false });
+  });
+  it("spends nothing on a job you have not shortlisted", async () => {
+    const opportunity = await shortlisted("discovered");
+    const seen: RunOptions[] = [];
+    expect((await plan(opportunity, brain(seen))).result.status).toBe("failed");
+    expect(seen).toEqual([]);
+  });
+});
+
+it("scores with the full posting and its age, not only the summary", async () => {
+  const seen: RunOptions[] = [];
+  await enqueue({ kind: "discover", params: { target: 5 } });
+  await processOne(worker, config, { ...net, runClaude: fakeClaude([], seen) });
+  const id = (await owner.from("opportunities").select("id").single()).data!.id;
+  await enqueue({ kind: "match", params: { opportunity_ids: [id] } });
+  await processOne(worker, config, { ...net, runClaude: fakeClaude([], seen) });
+  for (const o of seen.filter((s) => s.schema)) {
+    expect(o.prompt).toContain('"full_text": "Stipend: INR 50,000 per month. Open to 2027 graduates."');
+    expect(o.prompt).toMatch(/"posting_age_days": \d+/);
+  }
+  expect(seen.filter((s) => s.schema)).toHaveLength(2);
 });
