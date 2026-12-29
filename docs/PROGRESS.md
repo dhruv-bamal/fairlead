@@ -85,3 +85,8 @@ Two rounds with a made-up profile and real companies, prepared by the real Claud
 - Real Claude sorted 14 made-up emails twice, in 25 and 30 seconds, about 7.5k tokens in and 5.5k out with Haiku. The five-hour limit did not visibly move.
 - In both runs 13 of 14 came out as planned and none changed a job wrongly. A test called a "hiring challenge" went to review without need; the wording check now knows it. An email that told Claude to record an offer was ignored, and a fake HR round that asked for a fee went to review with a warning.
 - Two reply drafts took 4 and 5 seconds. One had a longer blank than the approval check knew, so any text in brackets now blocks approval.
+
+## Daily check cut short, 2026-12-29
+- The 8:00 check started while the closed Mac was awake for 22 seconds. The Mac slept again, the 25-minute limit ran out during sleep, and the check failed with only "Stopped." as the reason. It would have happened on any morning with the lid closed.
+- The log also showed the worker being refused as a stranger after sleep, because its sign-in had run out.
+- Both fixed, with tests. The tests cover the time limit, the wake check's wording and the new sign-in. A real morning with the lid closed has not been seen yet.

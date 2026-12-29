@@ -19,6 +19,13 @@
 
 Results are saved one by one, so hitting a usage limit midway keeps everything found so far.
 
+## When the Mac sleeps
+
+- Requests wait in the queue until the Mac is fully awake. A sleeping Mac wakes for a few seconds at a time, and the worker takes no work then.
+- During a run the worker stops the Mac from sleeping by itself. Closing the lid still puts it to sleep.
+- The 25-minute limit on a run counts only time the Mac was awake.
+- If the worker's sign-in runs out during sleep, it signs in again and repeats the call.
+
 ## A tailored resume, step by step
 
 1. The worker reads the full posting again, records whether it is still open, and stops if it has closed.

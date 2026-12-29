@@ -12,8 +12,8 @@ export async function dailyJob(ctx: JobContext) {
   const gmail = ctx.gmail();
   let mail: Record<string, unknown> | null = null;
   // One part failing does not stop the others.
-  if (gmail) mail = await syncMail(ctx).catch((e) => { ctx.emit("error", `Email was not read: ${errorText(e)}`); return null; });
-  if (ctx.signal.aborted) throw new Error("Stopped.");
+  if (gmail) mail = await syncMail(ctx).catch((e) => { ctx.signal.throwIfAborted(); ctx.emit("error", `Email was not read: ${errorText(e)}`); return null; });
+  ctx.signal.throwIfAborted();
 
   const items = () => call<DailyItems>(ctx.db, "daily_items", { p_job: ctx.jobId });
   const { recheck } = await items();

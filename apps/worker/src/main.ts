@@ -9,6 +9,7 @@ import { runJob } from "./jobs/index.ts";
 import { reportGmail } from "./jobs/mail.ts";
 import { istDate } from "./jobs/strategy.ts";
 import { errorText, log } from "./log.ts";
+import { awakeTimeout, isAwake, keepAwake } from "./power.ts";
 import { signJob, verifyJob } from "@fairlead/core/signing";
 
 type Row = { id: string; kind: string; payload: string; signature: string };
@@ -34,7 +35,9 @@ export async function processOne(db: Db, config: Pick<Config, "signingKey" | "cl
   const usage: Usage[] = [];
   const started = Date.now();
   const cancel = new AbortController();
-  const signals = [cancel.signal, AbortSignal.timeout(JOB_TIMEOUT_MS), ...(stop ? [stop] : [])];
+  const limit = awakeTimeout(JOB_TIMEOUT_MS, new Error(`This took longer than ${JOB_TIMEOUT_MS / 60_000} minutes, so it was stopped. Start it again.`));
+  const signals = [cancel.signal, limit.signal, ...(stop ? [stop] : [])];
+  const letSleep = keepAwake();
   // Events are written one after another so the live view keeps their real order.
   let chain: Promise<unknown> = Promise.resolve();
   const ctx: JobContext = {
@@ -44,7 +47,7 @@ export async function processOne(db: Db, config: Pick<Config, "signingKey" | "cl
       chain = chain.then(() => call(db, "log_agent_event", { p_job: row.id, p_kind: kind, p_message: message, p_url: url ?? null }))
         .catch((e) => {
           // The database refuses events for a job you cancelled; that is how the worker finds out.
-          if (errorText(e).includes("job_not_running")) cancel.abort();
+          if (errorText(e).includes("job_not_running")) cancel.abort(new Error("You stopped this."));
         });
     },
     onQuota: (quota) => void call(db, "worker_heartbeat", { p_version: VERSION, p_ready: true, p_detail: null, p_quota: { ...(quota as object), at: new Date().toISOString() } }).catch(() => {}),
@@ -56,11 +59,15 @@ export async function processOne(db: Db, config: Pick<Config, "signingKey" | "cl
   let summary: Record<string, unknown> = {};
   try {
     summary = await runJob(ctx, verifyJob(row, config.signingKey));
-    if (ctx.signal.aborted) throw new Error("Stopped before finishing.");
+    ctx.signal.throwIfAborted();
     ok = true;
   } catch (e) {
-    error = errorText(e);
+    // What a job throws when it is stopped varies, so the reason for stopping is reported instead.
+    error = errorText(ctx.signal.aborted ? ctx.signal.reason : e);
     ctx.emit(e instanceof QuotaError ? "quota" : "error", error);
+  } finally {
+    limit.clear();
+    letSleep();
   }
   await chain;
   await call(db, "finish_job", { p_job: row.id, p_ok: ok, p_error: error, p_summary: { ...summary, usage, seconds: Math.round((Date.now() - started) / 1000) } })
@@ -73,7 +80,7 @@ async function main() {
   const config = loadConfig();
   const db = await connect(config);
   const stop = new AbortController();
-  for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => stop.abort());
+  for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => stop.abort(new Error("The worker on your Mac was restarted. Start this again.")));
   const beat = () =>
     call(db, "worker_heartbeat", { p_version: VERSION, p_ready: !!config.claudeToken, p_detail: config.claudeToken ? null : "Claude is not signed in on the Mac.", p_quota: null })
       .catch((e) => log("warn", "heartbeat.failed", { reason: errorText(e) }));
@@ -93,13 +100,16 @@ async function main() {
   log("info", "worker.ready", { version: VERSION, claude: !!config.claudeToken });
   let asked = "";
   let retry = 0;
+  const pause = () => sleep(POLL_MS, undefined, { signal: stop.signal }).catch(() => {});
   while (!stop.signal.aborted) {
+    // A run started while the Mac is only half awake is cut off seconds later, so it waits in the queue.
+    if (!(await isAwake())) { await pause(); continue; }
     if (asked !== istDate() && Date.now() > retry) {
       retry = Date.now() + 5 * 60_000;
       if (await startDaily(db, config.signingKey).catch((e) => (log("warn", "daily.failed", { reason: errorText(e) }), false))) asked = istDate();
     }
     const worked = await processOne(db, config, {}, stop.signal).catch((e) => (log("warn", "poll.failed", { reason: errorText(e) }), false));
-    if (!worked) await sleep(POLL_MS, undefined, { signal: stop.signal }).catch(() => {});
+    if (!worked) await pause();
   }
   clearInterval(timer);
   log("info", "worker.stopped");
