@@ -38,7 +38,7 @@ Browser ── signed request ──▶ Supabase (queue, data, live updates) ◀
 
 The Mac opens no port. The worker asks the queue for work, checks the request's signature, runs Claude with a small fixed set of tools, checks what comes back, and saves it through narrow database functions. When the Mac is off, everything except research still works.
 
-Read more: [architecture](docs/architecture.md) · [security](docs/security.md) · [setup](docs/setup.md) · [decisions](docs/adr)
+Read more: [architecture](docs/architecture.md) · [security](docs/security.md) · [setup](docs/setup.md) · [testing by hand](docs/testing.md) · [decisions](docs/adr)
 
 ## Develop
 

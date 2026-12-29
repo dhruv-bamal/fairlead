@@ -74,6 +74,28 @@ test.describe("signed in", () => {
     await expect(page).toHaveURL(/\/jobs$/);
   });
 
+  test("every page fits a phone", async ({ browser, page }) => {
+    const phone = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 390, height: 844 }, userAgent: "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36" });
+    const small = await phone.newPage();
+    for (const path of ["/", "/jobs", "/board", "/inbox", "/outreach", "/interviews", "/analytics", "/resumes", "/profile", "/settings"]) {
+      await small.goto(path);
+      await expect(small.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+      const wide = await small.evaluate<number>("Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('header *')].map((e) => e.getBoundingClientRect().right)) - innerWidth");
+      expect(wide, path).toBeLessThanOrEqual(1);
+    }
+    await phone.close();
+  });
+
+  test("another run does not hide the search button", async ({ page }) => {
+    await page.goto("/inbox");
+    await page.getByRole("button", { name: "Sync emails" }).click();
+    await expect(page.getByRole("button", { name: "Reading email…" })).toBeVisible();
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Search jobs" })).toBeEnabled();
+    await page.getByRole("button", { name: "Stop" }).click();
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  });
+
   test("dragging a card moves it and records history", async ({ page }) => {
     await page.goto("/board");
     const card = page.getByRole("button", { name: /AI Engineer Intern, Megh Cloud/ });

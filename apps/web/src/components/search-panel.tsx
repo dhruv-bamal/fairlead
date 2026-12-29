@@ -53,9 +53,9 @@ export function SearchPanel({ agent }: { agent: Agent }) {
         </div>
         <div className="flex gap-2">
           <Button onClick={() => setImporting(true)}><ClipboardPaste size={14} aria-hidden /> Paste a job</Button>
-          {active ? (
-            <Button onClick={() => start(async () => void (await cancelJob(latest.id)))} disabled={pending}>Stop</Button>
-          ) : (
+          {active && <Button onClick={() => start(async () => void (await cancelJob(latest.id)))} disabled={pending}>Stop</Button>}
+          {/* Another kind of run, such as reading email, does not block a search. It waits its turn. */}
+          {!(active && latest.kind === "discover") && (
             <Button tone="primary" onClick={search} disabled={pending || agent.profileVersion == null} title={agent.profileVersion == null ? "Add your profile first" : undefined}><Search size={14} aria-hidden /> Search jobs</Button>
           )}
         </div>

@@ -100,13 +100,14 @@ function datedBy(date: string, said: string, received: string): boolean {
   return numbered || (!!weekday && !/\d{1,2}(?:st|nd|rd|th)|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.test(w) && date <= shift(received, 7));
 }
 
-/** Sites that send the confirmation for a company, so their own name is not the company. */
-const RELAYS = /^(?:wellfound|linkedin|indeed|naukri|internshala|instahyre|cutshort|glassdoor|unstop|hirist|foundit|keka|greenhouse|lever|ashby|workday)\b/i;
+/** Sites that send confirmations and tests for a company, so their own name is not the company. */
+const RELAYS = /^(?:hackerrank|hackerearth|codesignal|codility|mettl|mercer|hirevue|testgorilla|wellfound|linkedin|indeed|naukri|internshala|instahyre|cutshort|glassdoor|unstop|hirist|foundit|keka|greenhouse|lever|ashby|workday)\b/i;
 const ROLE = "(?:role|position|opening|vacancy|job)";
 const NAME = "([A-Z0-9][\\w&.'’-]*(?: (?:(?:of|and|the) )?[A-Z0-9&][\\w&.'’-]*){0,5})";
 const COMPANY = [
   /\bapplication (?:to|with) (.{2,80}?)(?= (?:was|has|is|successfully|submitted|received|for)\b|[,;:!?|]| [-–] |$)/i,
   new RegExp(`\\b${ROLE} (?:at|with) ${NAME}`),
+  new RegExp(`^${NAME} (?:has )?(?:invited|asked|asks|invites) you\\b`),
   new RegExp(`\\b(?:at|applying to|with) ${NAME}(?=\\.(?:\\s|$)|[,;:!?)]| [-–] |$)`),
 ];
 const TITLE = [
@@ -121,7 +122,9 @@ const tidy = (s = "") => s.replace(/^[\s"“'‘:–-]+|[\s"”'’:,.!–-]+$/g
 
 /** Reads the company and role out of an email, as a starting point for you to check. Empty when they are not plainly there. */
 export function jobInEmail(e: { subject: string; from_name: string; quote: string | null; summary: string }): { company: string; title: string } {
-  const first = (patterns: RegExp[], ok: (s: string) => boolean) => patterns.flatMap((p) => [e.quote ?? "", e.subject, e.summary].map((t) => tidy(t.match(p)?.[1]))).find((s) => s.length > 1 && ok(s)) ?? "";
+  // "Nikhil Rao of Kiran Systems invited you" names the person first, and only the company is wanted.
+  const summary = e.from_name && e.summary.startsWith(e.from_name) ? e.summary.slice(e.from_name.length).replace(/^ (?:of|from|at) /, "") : e.summary;
+  const first = (patterns: RegExp[], ok: (s: string) => boolean) => patterns.flatMap((p) => [e.quote ?? "", e.subject, summary].map((t) => tidy(t.match(p)?.[1]))).find((s) => s.length > 1 && ok(s)) ?? "";
   const sender = tidy(e.from_name.replace(/\b(?:pvt|private|ltd|limited|inc|llp)\b\.?/gi, "").replace(/\b(?:hiring|recruit(?:ing|ment)|talent|acquisition|careers?|hr|people|jobs?|team|no-?reply)\b/gi, ""));
   const company = first(COMPANY, (s) => !RELAYS.test(s)) || (RELAYS.test(sender) ? "" : sender);
   const title = first(TITLE, (s) => !NOT_TITLE.test(s) && normalText(s) !== normalText(company));

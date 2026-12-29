@@ -28,7 +28,7 @@ export function ResumesView({ resumes, profileVersion, working, initial }: { res
 
   const row = (r: Resume) => (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <button type="button" onClick={() => setSelected(r.id)} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={() => setSelected(r.id)} className="min-w-0 flex-[1_1_12rem] text-left">
         <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{r.title}</span>{r.kind !== "profile" && <Tag>{KIND[r.kind]}</Tag>}{r.archived_at && <Tag className="text-muted">Archived</Tag>}</span>
         <span className="mt-1 block text-xs text-muted">Version {r.version} · {by(r)} · {stamp(r.created_at)}{stale(r) && <span className="text-warn"> · older than your profile</span>}</span>
       </button>

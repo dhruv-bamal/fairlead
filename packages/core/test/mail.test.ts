@@ -120,6 +120,9 @@ describe("the company and role in an email", () => {
     ["Update", "Beacon.AI Careers", "Beacon.AI received your application.", "We received your application for the position of Backend Engineer at Beacon.AI.", "Beacon.AI", "Backend Engineer"],
     ["Invitation for Interview - Fresher Backend Developer Position", "HR Team", "They invite you to a call.", "We are pleased to invite you for an interview.", "", "Fresher Backend Developer"],
     ["Your application was sent to Kite Labs", "LinkedIn", "LinkedIn sent your application for Data Engineer Intern at Kite Labs.", null, "Kite Labs", "Data Engineer Intern"],
+    ["Your Kiran Systems coding test invitation", "HackerRank", "Kiran Systems invited you to a HackerRank coding test for the AI Engineer Intern role; finish it by Saturday.", "Please complete the test before Saturday, 2 January.", "Kiran Systems", "AI Engineer Intern"],
+    ["Technical interview", "Nikhil Rao", "Nikhil Rao of Kiran Systems invited you to a technical interview for the Backend Intern role.", "We would like to invite you to a technical interview.", "Kiran Systems", "Backend Intern"],
+    ["Online assessment", "Bank of Kite", "Bank of Kite invited you to an online test.", null, "Bank of Kite", ""],
   ])("reads “%s” from %s", (subject, from, summary, quote, company, title) => expect(read(subject, from, summary, quote)).toEqual([company, title]));
   it("leaves out what is not plainly there", () => {
     expect(read("An update from Kite, Beacon and 4 others", "Wellfound", "Several of your applications expired.", "Your applications to the following companies have expired.")).toEqual(["", ""]);

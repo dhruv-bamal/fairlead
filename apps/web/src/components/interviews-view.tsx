@@ -29,7 +29,7 @@ export function InterviewsView({ rounds, jobs, now, profileVersion, selected }: 
   return (
     <Page title="Interviews" actions={<Button tone="primary" onClick={() => setAdding(true)} disabled={!jobs.length}><Plus size={14} aria-hidden /> Add a round</Button>}>
       <div className="mx-auto grid max-w-5xl items-start gap-8 p-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <div className="space-y-7">
+        <div className="min-w-0 space-y-7">
           {adding && <section aria-label="New round" className="rounded-lg border border-line bg-panel p-4"><RoundForm jobs={jobs} act={act} pending={pending} onDone={(id) => { setAdding(false); if (id) open(id); }} /></section>}
           {rounds.length === 0 && !adding && <Empty title="No interviews or tests yet">They appear here when you confirm an invitation in your inbox, or when you add one yourself.</Empty>}
           {day && <p>{weekdayLabel(day)} <button type="button" onClick={() => setDay(null)} className="ml-2 text-xs text-muted underline underline-offset-2">Show all</button></p>}
@@ -53,10 +53,10 @@ export function InterviewsView({ rounds, jobs, now, profileVersion, selected }: 
 function RoundLine({ round: r, onOpen }: { round: RoundRow; onOpen: () => void }) {
   const state = r.status === "done" ? ROUND_RESULTS[r.result!] : r.status === "cancelled" ? "" : r.run.busy ? "Preparing…" : r.preparation ? "Prepared" : "Not prepared";
   return (
-    <button type="button" onClick={onOpen} className="grid w-full grid-cols-[7.5rem_minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 text-left hover:bg-raised">
+    <button type="button" onClick={onOpen} className="grid w-full grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-1 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] px-4 py-3 text-left hover:bg-raised">
       <span>{r.on_date ? <>{weekdayLabel(r.on_date)}<span className="mt-0.5 block text-xs text-muted">{r.at_time ? `${r.kind === "assessment" ? "by " : ""}${clockLabel(r.at_time)}` : r.kind === "assessment" ? "last day" : "no time yet"}</span></> : <span className="text-muted">No date</span>}</span>
       <span className="min-w-0"><span className="block truncate font-medium">{roundName(r)}</span><span className="mt-0.5 block truncate text-xs text-muted">{r.job.company}, {r.job.title}</span></span>
-      <span className={clsx("text-xs", r.result === "passed" || (r.status === "planned" && r.preparation) ? "text-good" : "text-muted")}>{state}</span>
+      <span className={clsx("col-start-2 text-xs sm:col-start-auto", r.result === "passed" || (r.status === "planned" && r.preparation) ? "text-good" : "text-muted")}>{state}</span>
     </button>
   );
 }

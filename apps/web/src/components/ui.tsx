@@ -58,7 +58,7 @@ export const Empty = ({ title, children }: { title: string; children?: ReactNode
 
 export const Page = ({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) => (
   <div className="flex h-dvh min-w-0 flex-col">
-    <header className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-line px-6"><h1 className="font-semibold">{title}</h1><div className="flex items-center gap-2">{actions}</div></header>
+    <header className="flex min-h-13 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-6 py-2"><h1 className="font-semibold">{title}</h1><div className="flex flex-wrap items-center gap-2">{actions}</div></header>
     <div className="min-h-0 flex-1 overflow-auto">{children}</div>
   </div>
 );
