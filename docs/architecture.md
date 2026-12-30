@@ -14,7 +14,7 @@
 3. **Boards, no Claude usage.** The worker reads public Greenhouse, Lever and Ashby boards, keeps India or global-remote roles that fit, and drops anything asking for more than two years.
 4. **Extraction, Haiku.** Claude picks suitable postings from that list and submits them one at a time.
 5. **Web research, Sonnet.** If the target is not reached, Claude searches the web within fixed budgets: 14 searches and 24 page reads.
-6. For every submission, code checks the vacancy, checks each quote against the page, removes duplicates and saves the job.
+6. For every submission, code checks the vacancy, checks each quote against the page, removes duplicates and jobs that an email shows you applied to, and saves the job. Email text never goes to this run of Claude, because it can open web pages.
 7. **Matching, Sonnet.** Claude reads the full posting and its age, and grades five criteria. Code computes the total and applies caps for closed or ineligible jobs.
 
 Results are saved one by one, so hitting a usage limit midway keeps everything found so far.

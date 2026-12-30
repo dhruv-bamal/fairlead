@@ -1,5 +1,5 @@
 import {
-  boardUrl, discoveryBrief, fetchDescription, isJunior, MAX_YEARS, minYears, parseBoard, profileSchema, screenPosting,
+  boardUrl, discoveryBrief, fetchDescription, isJunior, jobInEmail, MAX_YEARS, minYears, parseBoard, profileSchema, screenPosting,
   type Ats, type Posting,
 } from "@fairlead/core";
 import { privateTokens } from "@fairlead/core";
@@ -11,7 +11,7 @@ import { pool } from "../fetch.ts";
 import { errorText } from "../log.ts";
 import { extractSystem, researchSystem, untrusted } from "../prompts.ts";
 import { matchOpportunities, type Pages } from "./match.ts";
-import { createRecorder } from "./record.ts";
+import { createRecorder, type Applied } from "./record.ts";
 
 const MAX_CANDIDATES = 24;
 
@@ -20,6 +20,13 @@ export async function loadProfile(ctx: JobContext) {
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Add your profile before searching.");
   return { profile: profileSchema.parse(data.data), version: data.version as number };
+}
+
+/** Read by code and never shown to Claude, because emails are written by strangers and this run can open web pages. */
+async function appliedByEmail(ctx: JobContext): Promise<Applied[]> {
+  type Row = Parameters<typeof jobInEmail>[0] & Pick<Applied, "on" | "fill">;
+  const rows = await call<Row[]>(ctx.db, "applied_by_email", { p_job: ctx.jobId });
+  return rows.map((e) => ({ ...jobInEmail(e), on: e.on, fill: e.fill }));
 }
 
 /** Step 1: read employers' public job boards. Uses no Claude quota. */
@@ -63,6 +70,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
   const { profile } = await loadProfile(ctx);
   const brief = discoveryBrief(profile);
   const secrets = privateTokens(profile);
+  const applied = await appliedByEmail(ctx);
   const added: string[] = [];
   const pages: Pages = new Map();
   const shared = {
@@ -79,7 +87,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
       const fromBoards = createRecorder(ctx, {
         target: Math.ceil(target * 0.6),
         known: new Map(candidates.map((p) => [canonicalUrl(p.url), p])),
-        sourceKind: "board",
+        sourceKind: "board", applied,
       });
       const list = candidates.map((p) => ({ apply_url: p.url, title: p.title, location: p.location, posted_on: p.postedOn, text: p.description.slice(0, 6000) }));
       try {
@@ -98,7 +106,7 @@ export async function discover(ctx: JobContext, { target }: { target: number }) 
       ctx.emit("stage", "Claude is searching the web");
       const { data: recent } = await ctx.db.from("opportunities").select("title, companies(name)").order("discovered_at", { ascending: false }).limit(60);
       const remaining = target - added.length;
-      const fromWeb = createRecorder(ctx, { target: remaining, sourceKind: "web" });
+      const fromWeb = createRecorder(ctx, { target: remaining, sourceKind: "web", applied });
       const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
       try {
         const run = await ctx.runClaude({

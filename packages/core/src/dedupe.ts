@@ -26,5 +26,11 @@ export function cityKey(location: string | null | undefined): string {
   return CITY[first] ?? first;
 }
 
+/** Whether two postings are one role at one company. "Beacon Commerce Solutions" in an email is "Beacon" on its careers page. */
+export function sameJob(a: { company: string; title: string }, b: { company: string; title: string }): boolean {
+  const [x, y, title] = [companyKey(a.company), companyKey(b.company), titleKey(a.title)];
+  return !!x && !!y && !!title && title === titleKey(b.title) && (`${x} `.startsWith(`${y} `) || `${y} `.startsWith(`${x} `));
+}
+
 export const dedupeKey = (company: string, title: string, location: string | null | undefined) =>
   `${companyKey(company)}|${titleKey(title)}|${cityKey(location)}`;

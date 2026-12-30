@@ -89,4 +89,8 @@ Two rounds with a made-up profile and real companies, prepared by the real Claud
 ## Daily check cut short, 2026-12-29
 - The 8:00 check started while the closed Mac was awake for 22 seconds. The Mac slept again, the 25-minute limit ran out during sleep, and the check failed with only "Stopped." as the reason. It would have happened on any morning with the lid closed.
 - The log also showed the worker being refused as a stranger after sleep, because its sign-in had run out.
-- Both fixed, with tests. The tests cover the time limit, the wake check's wording and the new sign-in. A real morning with the lid closed has not been seen yet.
+- Both fixed, with tests. The tests cover the time limit, the wake check's wording and the new sign-in. A real search on 2026-12-30 was asleep for an hour and three quarters in the middle and still finished.
+
+## First real applications prepared, 2026-12-30
+- Two searches saved 13 jobs. The two best had confirmation emails from a week earlier waiting in the review queue, so the search offered jobs that were already applied to.
+- Fixed: a search now leaves these out and says which email shows it. It compares company and role, so an email that does not name both cannot be matched.

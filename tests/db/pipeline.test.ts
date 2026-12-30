@@ -113,6 +113,35 @@ describe("discovery, start to finish", () => {
     expect((await owner.from("matches").select("score")).data).toHaveLength(1);
   });
 
+  it("leaves out a job that an email says you applied to", async () => {
+    const email = (id: string, over: object) => ({ gmail_id: id, thread_id: id, received_at: new Date(Date.now() - 86_400_000).toISOString(), kind: "confirmation", from_name: "Beacon Commerce Solutions Pvt. Ltd. Hiring team", from_email: "no-reply@kekamail.com", subject: "Application for Forward Deployed Intern received, Thank you!", summary: "Beacon Commerce Solutions received your application.", quote: "We have received your application.", status: "review", ...over });
+    const search = async () => {
+      const [seen, id] = [[] as RunOptions[], await enqueue({ kind: "discover", params: { target: 5 } })];
+      await processOne(worker, config, { ...net, runClaude: fakeClaude([good], seen) });
+      return { id, seen, titles: ((await owner.from("opportunities").select("title")).data ?? []).map((o) => o.title).sort() };
+    };
+    expect((await admin.from("emails").insert(email("18d000001", {}))).error).toBeNull();
+    const first = await search();
+    expect(first.titles).toEqual(["AI Engineer Intern"]);
+    expect((await events(first.id)).filter((e) => e.kind === "duplicate").map((e) => e.message)).toEqual([expect.stringMatching(/^Forward Deployed Intern at Beacon: you already applied, says an email from \d+ \w+$/)]);
+    // The words of an email never reach the run that can open web pages.
+    expect(JSON.stringify(first.seen)).not.toContain("Beacon Commerce");
+
+    // Spam proves nothing, so the job is found.
+    await admin.from("emails").update({ status: "spam" }).eq("gmail_id", "18d000001");
+    expect((await search()).titles).toEqual(["AI Engineer Intern", "Forward Deployed Intern"]);
+  });
+
+  it("completes a job added from an email under the company's longer name", async () => {
+    const { data: mail } = await admin.from("emails").insert({ gmail_id: "18d000002", thread_id: "18d000002", received_at: new Date().toISOString(), kind: "confirmation", from_name: "Beacon Commerce Solutions Pvt. Ltd. Hiring team", from_email: "no-reply@kekamail.com", subject: "Application for Forward Deployed Intern received, Thank you!", summary: "Received.", status: "review" }).select("id").single();
+    const added = await owner.rpc("add_email_job", { p_email: mail!.id, p: { company: "Beacon Commerce Solutions", title: "Forward Deployed Intern", role_family: "forward_deployed", company_key: "beacon commerce solutions", dedupe_key: "beacon commerce solutions|deployed forward intern|" }, p_stage: "applied" });
+    expect(added.error).toBeNull();
+    await enqueue({ kind: "discover", params: { target: 5 } });
+    await processOne(worker, config, { ...net, runClaude: fakeClaude([good]) });
+    const { data } = await owner.from("opportunities").select("apply_url, applications(stage)").eq("title", "Forward Deployed Intern");
+    expect(data).toEqual([{ apply_url: "https://beacon.example/good", applications: expect.objectContaining({ stage: "applied" }) }]);
+  });
+
   it("refuses a request the web app did not sign", async () => {
     const forged = signJob({ kind: "discover", params: { target: 5 } }, "attacker-key-attacker-key-attacker-key");
     await owner.from("agent_jobs").insert(forged);

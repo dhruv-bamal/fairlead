@@ -1,5 +1,5 @@
 import {
-  checkAtsVacancy, companyKey, dedupeKey, findPpo, gradeEvidence, looksClosed, opportunityClaim, parseAtsUrl,
+  checkAtsVacancy, companyKey, dedupeKey, findPpo, gradeEvidence, looksClosed, opportunityClaim, parseAtsUrl, sameJob,
   type EvidenceField, type Posting,
 } from "@fairlead/core";
 import { canonicalUrl, checkFetchUrl } from "@fairlead/core/urls";
@@ -7,6 +7,8 @@ import type { JobContext } from "../context.ts";
 import { call } from "../db.ts";
 import { errorText } from "../log.ts";
 
+/** A job that an email shows you applied to. fill is that job in Fairlead when it still has no posting. */
+export type Applied = { company: string; title: string; on: string; fill: string | null };
 type Vacancy = "open" | "closed" | "unverified";
 export type Checked = { vacancy: Vacancy; note: string; page: string | null; posting: Posting | null };
 
@@ -43,7 +45,7 @@ export async function checkVacancy(ctx: Pick<JobContext, "getJson" | "getPageTex
 /** Handles one posting submitted by Claude: check it, grade it, save it, and say what happened. */
 export function createRecorder(
   ctx: JobContext,
-  opts: { target: number; known?: Map<string, Posting>; pasted?: { url: string; text: string; opportunity_id?: string }; sourceKind: "board" | "web" | "manual" },
+  opts: { target: number; known?: Map<string, Posting>; pasted?: { url: string; text: string; opportunity_id?: string }; applied?: Applied[]; sourceKind: "board" | "web" | "manual" },
 ) {
   const added: string[] = [];
   const pages = new Map<string, string>();
@@ -71,6 +73,13 @@ export function createRecorder(
       if (posting.location) authoritative.push("location");
       if (posting.postedOn) authoritative.push("posted_on");
     }
+    const applied = opts.applied?.filter((a) => sameJob(a, claim)) ?? [];
+    const fill = applied.find((a) => a.fill)?.fill ?? null;
+    if (applied[0] && !fill) {
+      const on = new Date(applied[0].on).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+      ctx.emit("duplicate", `${label}: you already applied, says an email from ${on}`, claim.apply_url);
+      return "The student already applied to this job. Look for a different posting.";
+    }
     const page = opts.pasted?.text ?? checked.page ?? known?.description ?? null;
     const ppo = claim.ppo === "unknown" && page ? findPpo(page) : null;
     if (ppo) claim = { ...claim, ppo: "yes", quotes: { ...claim.quotes, ppo } };
@@ -90,7 +99,7 @@ export function createRecorder(
         vacancy: checked.vacancy,
         verification_note: checked.note,
         source_kind: opts.sourceKind,
-        fill: opts.pasted?.opportunity_id ?? null,
+        fill: opts.pasted?.opportunity_id ?? fill,
       },
     });
     if (result.outcome === "duplicate") {
