@@ -14,6 +14,7 @@ import { profileForMatching } from "./match.ts";
 
 const DAY = 86_400_000;
 const FIRST_DAYS = 30;
+/** How many emails one sync looks at. The oldest come first, and the rest wait for the next sync. */
 const MAX_LISTED = 1500;
 const MAX_READ = 40;
 const BATCH = 8;
@@ -66,7 +67,7 @@ async function sortMails(ctx: JobContext, mails: Mail[], jobs: MailJob[]): Promi
   const claims = mailClaim.parse(run.output).emails;
   return mails.map((_, n) => claims.find((c) => c.n === n + 1));
 }
-const readMail = async (gmail: Gmail, id: string): Promise<Mail> => { const m = await gmail.read(id); return { ...m, text: hideCodes(m.text) }; };
+const readMail = async (gmail: Gmail, id: string): Promise<Mail> => { const m = await gmail.read(id); return { ...m, subject: hideCodes(m.subject), text: hideCodes(m.text) }; };
 
 /** Looks again at emails saved before the spam check existed. It can only move one aside. */
 async function recheckSpam(ctx: JobContext, gmail: Gmail, context: Context, history: SenderHistory): Promise<number> {
@@ -99,11 +100,17 @@ export async function syncMail(ctx: JobContext) {
   const since = context.synced_to ? Date.parse(context.synced_to) - 2 * DAY : started - FIRST_DAYS * DAY;
   ctx.emit("stage", context.synced_to ? "Looking for new emails" : `Looking at the last ${FIRST_DAYS} days of email`);
   const known = new Set(context.known);
-  const ids = (await gmail.search(`-from:me -in:chats -in:drafts after:${seconds(since)}`, MAX_LISTED)).filter((id) => !known.has(id));
-  const headers = await pool(ids, 8, (id) => (ctx.signal.aborted ? Promise.reject(new Error("Stopped.")) : gmail.header(id)));
+  // Gmail lists the newest first. Stopping at a limit there would lose the oldest for good.
+  const ids = (await gmail.search(`-from:me -in:chats -in:drafts after:${seconds(since)}`, Infinity)).filter((id) => !known.has(id)).reverse();
+  const headers: Awaited<ReturnType<Gmail["header"]>>[] = [];
+  const synced = context.synced_to ? Date.parse(context.synced_to) : 0;
+  // The last two days are looked at twice, so only emails after them count towards the limit. Otherwise a busy day would use it up.
+  do headers.push(...await pool(ids.slice(headers.length, headers.length + MAX_LISTED), 8, (id) => (ctx.signal.aborted ? Promise.reject(new Error("Stopped.")) : gmail.header(id))));
+  while (headers.length < ids.length && headers.filter((h) => Date.parse(h.received_at) > synced).length < MAX_LISTED);
+  const later = ids.length - headers.length;
   const wanted = headers.filter((h) => worthReading(h, context.jobs)).sort((a, b) => a.received_at.localeCompare(b.received_at));
   const now = wanted.slice(0, MAX_READ);
-  ctx.emit("stage", `${ids.length} new ${ids.length === 1 ? "email" : "emails"}, ${wanted.length} may be about a job`);
+  ctx.emit("stage", `${headers.length} new ${headers.length === 1 ? "email" : "emails"}, ${wanted.length} may be about a job`);
 
   const history = historyOf(context, wanted);
   const count = { changed: 0, review: 0, spam: 0 };
@@ -125,9 +132,9 @@ export async function syncMail(ctx: JobContext) {
   }
   if (context.recheck.length) count.spam += await recheckSpam(ctx, gmail, context, history);
   const waiting = wanted.length - now.length;
-  if (!waiting) await call(ctx.db, "finish_sync", { p_job: ctx.jobId, p_synced_to: new Date(started).toISOString() });
-  ctx.emit("stage", `${count.changed} recorded, ${count.review} for you to review${count.spam ? `, ${count.spam} likely spam` : ""}${waiting ? `. ${waiting} more are waiting, so sync again` : ""}`);
-  return { emails: ids.length, read: now.length, ...count, sent, waiting };
+  if (!waiting) await call(ctx.db, "finish_sync", { p_job: ctx.jobId, p_synced_to: later ? headers.reduce((t, h) => (h.received_at > t ? h.received_at : t), "") : new Date(started).toISOString() });
+  ctx.emit("stage", `${count.changed} recorded, ${count.review} for you to review${count.spam ? `, ${count.spam} likely spam` : ""}${waiting ? `. ${waiting} more are waiting, so sync again` : ""}${later ? `. ${later} newer emails are waiting, so sync again` : ""}`);
+  return { emails: headers.length, read: now.length, ...count, sent, waiting, later };
 }
 
 /** Marks an approved message as sent once it is in your Sent folder, to that address and with that subject. */

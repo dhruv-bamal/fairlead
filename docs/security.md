@@ -25,8 +25,8 @@ These rules are enforced in the database and covered by `tests/db/access.test.ts
 | A message goes out without your approval | The app has no way to send one. The database refuses to mark a message as sent before you approve it |
 | Claude invents a person, address or accusation | Code keeps a person, link or address only if it saw them on a public page or in a search result. Unconfirmed warnings become a link to read, not a claim |
 | The Gmail sign-in leaks | It is kept in the Mac's Keychain, never in the database, on Vercel or in a log. It can read mail, but not send, change or delete it |
-| Private email reaches Claude or the database | Code picks emails by sender, subject and preview. Codes, passwords and bank messages are left out. Claude sees the chosen ones without tools or web access. The database keeps a one-line summary and one sentence, never the full text |
-| A fake email changes an application | An automatic change needs Gmail's own sender check, a known address, one matching job, wording that code recognises and a forward move. Interviews and offers always wait for you. Every change can be undone |
+| Private email reaches Claude or the database | Code picks emails by sender, subject and preview. Emails that look like a code, password or bank message by subject or preview are left out. In the others, code removes the logins and codes it recognises. Claude sees the chosen ones without tools or web access. The database keeps a one-line summary and one sentence, never the full text |
+| A fake email changes an application | An automatic change needs Gmail's own sender check, read without the parts a sender can write, a known address, one matching job, wording that code recognises and a forward move. Interviews and offers always wait for you. Every change can be undone |
 | An uploaded resume leaks or carries a script | Private storage that only the owner can read, PDF and Word only, 5 MB limit, first bytes checked, always sent as a download |
 | Claude passes off its own questions as real ones | Interview reports need a public source. A quote is shown only when its exact words were seen there; the rest are marked as not read on the page. Everything Claude writes itself is stored and labelled as practice |
 | A fake invitation asks for money or details | A check sets it aside, names the signs and never turns it into an interview. It can miss some, so nothing in the app ever pays, replies or shares details by itself |
@@ -39,6 +39,7 @@ These rules are enforced in the database and covered by `tests/db/access.test.ts
 
 ## Known gaps
 
+- Codes and passwords in an email are found by the words around them, so some can still reach Claude: a code without such a word ("Enter 483920 to continue", "Your code is 483920"), a password of plain letters without a colon ("the password is hunter"), the later words of a password with spaces, a code in another language, and a sign-in link.
 - Resume and message checks compare words, not meaning. Read each one before you send it.
 - The app stores names, public profile links and public work addresses of people at companies. It stores no phone numbers. Remove a person from the job panel or the Outreach page to hide them.
 - Emails that do not look job-related to the code are never shown to you in Fairlead. Check your inbox too.

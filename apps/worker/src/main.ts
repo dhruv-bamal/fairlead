@@ -20,6 +20,12 @@ const DAILY_FROM_HOUR = 8;
 /** Read from the Keychain for each job, so connecting Gmail needs no restart. */
 const gmail = () => { const c = readCredentials(); return c && connectGmail(c); };
 
+/** The job this worker is doing now. A job left by an earlier worker is never kept alive. */
+let working: string | null = null;
+/** Tells the app this Mac is alive, and keeps the current job. */
+export const heartbeat = (db: Db, ready: boolean, quota: unknown = null) =>
+  call(db, "worker_heartbeat", { p_version: VERSION, p_ready: ready, p_detail: ready ? null : "Claude is not signed in on the Mac.", p_quota: quota, p_job: working });
+
 /** From 8 in the morning in India, asks for the day's check once. The database allows only one a day. */
 export async function startDaily(db: Db, signingKey: string, now = new Date()): Promise<boolean> {
   const hour = Number(now.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }));
@@ -32,6 +38,7 @@ export async function startDaily(db: Db, signingKey: string, now = new Date()): 
 export async function processOne(db: Db, config: Pick<Config, "signingKey" | "claudeToken">, over: Partial<JobContext> = {}, stop?: AbortSignal): Promise<boolean> {
   const [row] = await call<Row[]>(db, "claim_job");
   if (!row) return false;
+  working = row.id;
   const usage: Usage[] = [];
   const started = Date.now();
   const cancel = new AbortController();
@@ -50,7 +57,7 @@ export async function processOne(db: Db, config: Pick<Config, "signingKey" | "cl
           if (errorText(e).includes("job_not_running")) cancel.abort(new Error("You stopped this."));
         });
     },
-    onQuota: (quota) => void call(db, "worker_heartbeat", { p_version: VERSION, p_ready: true, p_detail: null, p_quota: { ...(quota as object), at: new Date().toISOString() } }).catch(() => {}),
+    onQuota: (quota) => void heartbeat(db, true, { ...(quota as object), at: new Date().toISOString() }).catch(() => {}),
     ...over,
   };
   log("info", "job.start", { job: row.id, kind: row.kind });
@@ -72,6 +79,7 @@ export async function processOne(db: Db, config: Pick<Config, "signingKey" | "cl
   await chain;
   await call(db, "finish_job", { p_job: row.id, p_ok: ok, p_error: error, p_summary: { ...summary, usage, seconds: Math.round((Date.now() - started) / 1000) } })
     .catch((e) => log("warn", "job.finish_skipped", { job: row.id, reason: errorText(e) }));
+  working = null;
   log(ok ? "info" : "error", "job.end", { job: row.id, ok, error, usage });
   return true;
 }
@@ -82,7 +90,7 @@ async function main() {
   const stop = new AbortController();
   for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => stop.abort(new Error("The worker on your Mac was restarted. Start this again.")));
   const beat = () =>
-    call(db, "worker_heartbeat", { p_version: VERSION, p_ready: !!config.claudeToken, p_detail: config.claudeToken ? null : "Claude is not signed in on the Mac.", p_quota: null })
+    heartbeat(db, !!config.claudeToken)
       .catch((e) => log("warn", "heartbeat.failed", { reason: errorText(e) }));
   // Notices when Gmail is connected or disconnected, without a restart. A failed report is tried again.
   let reported: string | null | undefined;

@@ -61,6 +61,32 @@ describe("reading Gmail", () => {
     const { data: events } = await owner.from("agent_events").select("message");
     expect(JSON.stringify([await emails(), events])).not.toMatch(/PRIVATE|dinner|OTP/);
   });
+  it("hides a code in the subject too", async () => {
+    const r = await sync(fakeGmail({ inbox: [mail("a", { subject: "Your interview access code is 482913" })] }).gmail);
+    expect(r.seen[0]!.prompt).toContain("Your interview access code");
+    expect(r.seen[0]!.prompt).not.toContain("482913");
+  });
+  it("reads the oldest emails of a very full mailbox, now or in a later sync", async () => {
+    const minute = (n: number) => new Date(Date.now() - 20 * 86_400_000 + n * 60_000).toISOString();
+    const lunch = Array.from({ length: 1600 }, (_, n) => mail((4096 + n).toString(16), { from_name: "Mum", from_email: "mum@home.example", subject: "Lunch", received_at: minute(n + 1) }));
+    const box = fakeGmail({ inbox: [mail("a", { text: REJECT, received_at: minute(0) }), ...lunch, mail("b", { received_at: minute(2000) })] });
+    const first = await sync(box.gmail);
+    expect(first.status).toBe("succeeded");
+    const { data: steps } = await owner.from("agent_events").select("message").eq("kind", "stage");
+    await sync(box.gmail);
+    expect(box.read).toEqual(["18ca00000", "18cb00000"]);
+    expect(JSON.stringify(steps)).toMatch(/102 newer emails are waiting, so sync again/);
+    await sync(box.gmail);
+    expect(box.read).toHaveLength(2);
+    expect(Date.parse((await owner.from("mail_state").select("synced_to").single()).data!.synced_to)).toBeGreaterThan(Date.now() - 60_000);
+  });
+  it("moves on when more than one sync's worth arrived within two days", async () => {
+    const second = (n: number) => new Date(Date.now() - 86_400_000 + n * 1000).toISOString();
+    const lunch = Array.from({ length: 3200 }, (_, n) => mail((4096 + n).toString(16), { from_name: "Mum", from_email: "mum@home.example", subject: "Lunch", received_at: second(n) }));
+    const box = fakeGmail({ inbox: [...lunch, mail("b", { received_at: second(4000) })] });
+    for (let i = 0; i < 3; i++) await sync(box.gmail);
+    expect(box.read).toEqual(["18cb00000"]);
+  });
   it("records a clear rejection, and lets you undo it", async () => {
     await sync(fakeGmail({ inbox: [mail("a", { text: REJECT })] }).gmail, () => ({ emails: [said(1, "rejection", REJECT)] }));
     expect(await stage()).toBe("rejected");
@@ -200,7 +226,7 @@ describe("messages and replies", () => {
   });
   it("finds a sent message, then its reply", async () => {
     const id = await message();
-    const sent = [mail("5", { from_email: "asha@mail.test", subject: "Re: a question" })];
+    const sent = [mail("5", { from_email: "asha@mail.test", subject: "Re: a question", received_at: new Date().toISOString() })];
     const answer = "Yes, we take 2027 graduates.";
     const reply = mail("a", { from_name: "Ravi Kumar", from_email: "ravi@acme.example", subject: "Re: A question", text: answer });
     const other = fakeGmail({ inbox: [], sent: [mail("6", { subject: "Something else" })] });

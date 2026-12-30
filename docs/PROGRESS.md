@@ -94,3 +94,8 @@ Two rounds with a made-up profile and real companies, prepared by the real Claud
 ## First real applications prepared, 2026-12-30
 - Two searches saved 13 jobs. The two best had confirmation emails from a week earlier waiting in the review queue, so the search offered jobs that were already applied to.
 - Fixed: a search now leaves these out and says which email shows it. It compares company and role, so an email that does not name both cannot be matched.
+
+## Independent audit, 2026-12-30
+- An audit of commit 2be66e1 reported four bugs. All four were reproduced with a failing test and fixed: a sender could write "dmarc=pass" into its own address and pass the sender check; a run left by a dead worker stayed "running"; more than 1,500 new emails lost the oldest without a word; and some codes reached Claude.
+- The tests now use a mailbox that lists the newest first and stops at a limit, as Gmail does. The old one returned everything.
+- Not checked: how Gmail itself writes an envelope address in quotes. An address like that is now never confirmed.

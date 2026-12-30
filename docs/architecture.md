@@ -24,6 +24,7 @@ Results are saved one by one, so hitting a usage limit midway keeps everything f
 - Requests wait in the queue until the Mac is fully awake. A sleeping Mac wakes for a few seconds at a time, and the worker takes no work then.
 - During a run the worker stops the Mac from sleeping by itself. Closing the lid still puts it to sleep.
 - The 25-minute limit on a run counts only time the Mac was awake.
+- A run belongs to the worker that took it. If that worker dies, the run is marked as failed about three minutes later, once a worker is running again. A run on a Mac that slept is kept.
 - If the worker's sign-in runs out during sleep, it signs in again and repeats the call.
 
 ## A tailored resume, step by step
@@ -45,9 +46,9 @@ Results are saved one by one, so hitting a usage limit midway keeps everything f
 
 ## An email sync, step by step
 
-1. You press **Sync emails**, or the daily check does it. The worker lists emails since the last sync, 30 days the first time.
+1. You press **Sync emails**, or the daily check does it. The worker lists emails since the last sync, 30 days the first time. When more than about 1,500 are new, it looks at the oldest first and says how many wait for the next sync.
 2. Code reads only the sender, subject and preview, and picks those tied to a saved job, a hiring service or hiring words. Up to 40 are opened per sync; the rest wait for the next one.
-3. **Sorting, Haiku without tools.** Claude names the kind, the job, the deciding sentence and any date. It sees up to 3,000 characters of each email, with logins and codes removed.
+3. **Sorting, Haiku without tools.** Claude names the kind, the job, the deciding sentence and any date. It sees up to 3,000 characters of each email, with the logins and codes it recognises removed. [Security](security.md#known-gaps) lists what it can miss.
 4. Code decides what may happen. A confirmation, rejection, assessment or expected reply updates the job by itself only if the sentence is really in the email, the wording fits the kind, Gmail confirmed the sender, the address is known and exactly one job matches. The database allows only those four kinds, and only forward moves.
 5. Everything else goes to the review queue with the reason. You choose the job and stage, or dismiss it. For an application you made elsewhere, you can add the job from the email. Code suggests the company and role, and you check them. Pasting the posting later completes that same job.
 6. An approved message found in your Sent folder, with the same address and subject, is marked as sent.

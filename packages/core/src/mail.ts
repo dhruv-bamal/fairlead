@@ -26,19 +26,48 @@ export function parseSender(raw: string): { from_name: string; from_email: strin
   return { from_name: (m?.[1] ?? "").trim().slice(0, 200), from_email: z.email().safeParse(email).success ? email : "" };
 }
 
+/** The results themselves, without notes and quoted text, where the sender's own words can appear. Null when it cannot be read safely. */
+function checks(line: string): string[] | null {
+  // An address in quotes can hold anything, even the end of a note. Real hiring mail does not use one.
+  if (/"\s*@/.test(line)) return null;
+  let out = "", depth = 0, quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (c === "\\" && (quoted || depth)) i++;
+    else if (quoted) quoted = c !== '"';
+    else if (c === "(") depth++;
+    else if (depth) depth -= c === ")" ? 1 : 0;
+    else if (c === '"') quoted = true;
+    else out += c;
+  }
+  return quoted || depth ? null : out.split(";").map((s) => s.trim());
+}
+
 /** Gmail records whether the sender is really who the address says. It writes its own line first, so later copies are ignored. */
 export function senderOk(results: string | undefined, from: string): boolean {
-  if (!results || !/^\s*mx\.google\.com\b/i.test(results)) return false;
-  if (/\bdmarc=pass\b/i.test(results)) return true;
-  if (/\bdmarc=fail\b/i.test(results)) return false;
-  const signer = results.match(/\bdkim=pass[^;]*header\.[id]=@?([a-z0-9.-]+)/i)?.[1]?.toLowerCase() ?? "";
+  const [server, ...found] = (results && checks(results)) || [];
+  if (!server || !/^mx\.google\.com\b/i.test(server)) return false;
+  // Only a result that starts its own part counts, never one named inside an address.
+  const dmarc = found.flatMap((s) => s.match(/^dmarc=(\w+)(?=\s|$)/i)?.[1]?.toLowerCase() ?? []);
+  if (dmarc.includes("fail")) return false;
+  if (dmarc.includes("pass")) return true;
+  // The part before the @ is the signer's own choice, so only the domain after it counts.
+  const signer = found.find((s) => /^dkim=pass(?=\s|$)/i.test(s))?.match(/\sheader\.[id]=(?:[^\s@]*@)?([a-z0-9.-]+)(?=\s|$)/i)?.[1]?.toLowerCase() ?? "";
   return signer.includes(".") && (under(domainOf(from), signer) || under(signer, domainOf(from)));
 }
 
 /** Codes, passwords and money never go to Claude, whoever sent them. */
 const PRIVATE = /\b(otp|one[- ]time (?:password|code|pin)|verification code|security code|login code|passcode|password|sign[- ]?in attempt|new (?:login|sign[- ]?in)|debited|credited|upi|(?:account|card|bank) statement|invoice|payment (?:received|due|of)|order (?:placed|shipped|delivered))\b/i;
-/** Test emails often carry a login. Claude does not need it. */
-export const hideCodes = (text: string) => text.replace(/\b(password|passcode|pin|otp|(?:access|login|security|verification|invite) code)(\s*(?:is|:|-|=)\s*|\s+)(?=\S*[\d@#$%!])\S+/gi, "$1 [removed]");
+const SECRET = "(?:password|passcode|pin|otp|(?:access|login|security|verification|invite|one[- ]time) code)";
+/** 482 913, 48-29-13 or 4 8 2 9: groups of one size, so a date after a code is not taken with it. Every repeat has a limit, because strangers write this text. */
+const GROUPS = "(?:\\d{4}(?:[ -]\\d{4}){1,3}|\\d{3}(?:[ -]\\d{3}){1,3}|\\d{2}(?:[ -]\\d{2}){1,5}|\\d(?:[ -]\\d){3,11})(?!\\d)";
+const CODE = `(?:${GROUPS}|(?=[a-z-]{0,11}\\d)[a-z\\d-]{4,12}\\b)`;
+const BEFORE = new RegExp(`\\b${CODE}(?=\\s+(?:is|as)\\s+(?:(?:your|the|an?)\\s+(?:[\\w-]+\\s+){0,3})?${SECRET}\\b)`, "gi");
+const FURTHER = new RegExp(`\\b(${SECRET}(?:\\s+[\\w-]+){1,6}?\\s*(?:\\bis\\b|[:=])\\s*)${CODE}`, "gi");
+// After a colon or equals sign any word is taken. Otherwise it must look like a code, so "password policy" stays.
+const AFTER = new RegExp(`\\b(${SECRET})(?:(?:\\s+is)?\\s*[:=]\\s*(?:${GROUPS}|\\S)|(?:\\s*(?:is|-)\\s*|\\s+)(?:${GROUPS}|(?=\\S{0,80}[\\d@#$%!])\\S))\\S*`, "gi");
+/** Test emails often carry a login. Claude does not need it. docs/security.md lists what this cannot catch. */
+export const hideCodes = (text: string) => text.replace(BEFORE, "[removed]").replace(FURTHER, "$1[removed]").replace(AFTER, "$1 [removed]");
 const ALERTS = /\b(job alerts?|jobs? (?:for you|matching|near you|you may|you might|in your)|new jobs|(?:new|more|similar|recommended|latest|top) (?:jobs|internships|openings|roles)|\d+\+? (?:new )?(?:jobs|internships|openings)|recommended for you|newsletter|webinar|weekly digest|is hiring|are hiring|apply now|last (?:day|chance) to apply)\b/i;
 const HIRING = /\b(your application|your candidature|your profile|application (?:was |has been |is )?(?:received|submitted|sent|update|status)|thank(?:s| you) for (?:applying|your (?:application|interest))|applied (?:for|to)|interview|assessment|coding (?:test|challenge|round)|online test|take[- ]home|assignment|shortlisted|next (?:step|round)s?|hiring (?:team|manager|process)|recruit(?:er|ment|ing)|talent (?:team|acquisition)|offer letter|not (?:be )?moving forward|other candidates)\b/i;
 
