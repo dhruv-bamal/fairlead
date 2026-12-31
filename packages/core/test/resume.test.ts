@@ -16,7 +16,7 @@ const profile = profileSchema.parse({
   achievements: ["1st place in a prompt contest."], certifications: ["SQL (Intermediate)"], preferences: { roles: ["AI Engineer", "Backend Engineer"], graduation_year: 2027 },
 });
 const claim = (over: Partial<TailorClaim> = {}): TailorClaim => ({
-  headline: profile.headline, summary: profile.summary, skills: [{ id: "s0", items: ["TypeScript"] }],
+  headline: profile.headline, skills: [{ id: "s0", items: ["TypeScript"] }],
   projects: [{ id: "p0", bullets: [{ id: "p0.0", text: API }] }], experience: [], achievements: [], certifications: [], wanted_terms: [], notes: [], ...over,
 });
 const bullet = (text: string, over: Partial<TailorClaim> = {}, id = "p0.0") => composeResume(profile, claim({ projects: [{ id: id.split(".")[0]!, bullets: [{ id, text }] }], ...over }));
@@ -53,10 +53,22 @@ describe("a rewrite may not add anything", () => {
   });
   it("does not let coursework pass as experience", () => {
     const wants = { wanted_terms: ["RAG"] };
-    expect(composeResume(profile, claim({ summary: "Final-year student who builds RAG systems.", ...wants })).content.summary).toBe(profile.summary);
-    expect(composeResume(profile, claim({ summary: "Backend student with coursework exposure to RAG concepts.", ...wants })).content.summary).toContain("RAG");
-    expect(composeResume(profile, claim({ summary: "Experienced backend engineer." })).content.summary).toBe(profile.summary);
+    expect(composeResume(profile, claim({ headline: "Final-year student who builds RAG systems", ...wants })).content.headline).toBe(profile.headline);
+    expect(composeResume(profile, claim({ headline: "Backend student with coursework in RAG concepts", ...wants })).content.headline).toContain("RAG");
+    expect(composeResume(profile, claim({ headline: "Experienced backend engineer" })).content.headline).toBe(profile.headline);
     expect(composeResume(profile, claim({ headline: "AI Engineer at Google" })).content.headline).toBe(profile.headline);
+  });
+  it("names the role as what you seek, never as what you are", () => {
+    const headline = (text: string) => composeResume(profile, claim({ headline: text }), "Platform Intern").content.headline;
+    expect(headline("Final-year Computer Science student seeking a Platform Intern role")).toContain("Platform Intern");
+    expect(headline("Platform Intern and Computer Science student")).toBe(profile.headline);
+    expect(headline("Platform Intern seeking a Platform Intern role")).toBe(profile.headline);
+    expect(headline("Final-year student seeking a Platform Intern role at Google")).toBe(profile.headline);
+  });
+  it.each(["Architected a REST API with 8 endpoints for authentication.", "Engineered an enterprise-grade REST API with 8 endpoints.", "Engineered a mission-critical REST API with 8 endpoints.", "Pioneered a REST API with 8 endpoints.", "Engineered a REST API with 8 endpoints and a P95 of 50 ms.", "Engineered a REST API with 8 endpoints for 250k+ requests."])("refuses to sound bigger than it was: %s", (text) => expect(bullet(text).content.projects[0]!.bullets[0]!.text).toBe(API));
+  it("has no summary when tailored, and keeps yours in the full version", () => {
+    expect(composeResume(profile, claim()).content.summary).toBe("");
+    expect(resumeFromProfile(profile).summary).toBe(profile.summary);
   });
   it("explains itself", () => expect(unsupported("Used Kafka daily", "Used queues daily")).toBe("“Kafka” is not in your profile here"));
 });
@@ -89,6 +101,11 @@ describe("building the resume", () => {
   it("gives Claude nothing that identifies the person", () => {
     const seen = JSON.stringify(profileForTailoring(profile)).toLowerCase();
     for (const secret of ["asha", "90000", "github", "example university", "example trust", "noida"]) expect(seen).not.toContain(secret);
+  });
+  it("tells Claude whether a project has a link, and not what it is", () => {
+    const linked = { ...profile, projects: profile.projects.map((p, i) => ({ ...p, url: i ? "" : "https://demo.example/x" })) };
+    expect(profileForTailoring(linked).projects.map((p) => p.has_link)).toEqual([true, false, false]);
+    expect(JSON.stringify(profileForTailoring(linked))).not.toContain("demo.example");
   });
   it("makes safe file names", () => expect(resumeFileName("Asha Example", "SDE I / Backend (Remote)", "pdf")).toBe("Asha_Example_SDE_I_Backend_Remote_Resume.pdf"));
 });

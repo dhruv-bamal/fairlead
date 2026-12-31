@@ -30,8 +30,8 @@ Results are saved one by one, so hitting a usage limit midway keeps everything f
 ## A tailored resume, step by step
 
 1. The worker reads the full posting again, records whether it is still open, and stops if it has closed.
-2. **Tailoring, Sonnet.** Claude sees the profile without contact details and the posting as untrusted text. It returns ids, short rewrites and notes.
-3. Code builds the resume from the profile, checks each rewrite against its own source line, and restores the original where a check fails.
+2. **Tailoring, Sonnet.** Claude sees the profile without contact details and the posting as untrusted text. It returns ids, short rewrites and notes. It uses the posting's words where the profile supports them, starts lines with a strong verb, puts existing numbers first and leaves out the summary.
+3. Code builds the resume from the profile, all in visible text, checks each rewrite against its own source line, and restores the original where a check fails.
 4. The web app draws the PDF and Word files from the saved version when you download them. Nothing is stored twice.
 
 ## An application plan, step by step

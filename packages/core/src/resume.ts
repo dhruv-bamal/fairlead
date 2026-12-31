@@ -27,7 +27,6 @@ const pick = z.object({ id: z.string().max(12), text: z.string().max(400) });
 /** What Claude may decide. Names, contacts, dates, employers and education are not in here, so it cannot touch them. */
 export const tailorClaim = z.object({
   headline: z.string().max(120),
-  summary: z.string().max(500),
   skills: z.array(z.object({ id: z.string().max(12), items: z.array(z.string().max(120)).max(40) })).max(20),
   projects: z.array(z.object({ id: z.string().max(12), bullets: z.array(pick).max(10) })).max(6),
   experience: z.array(z.object({ id: z.string().max(12), bullets: z.array(pick).max(10) })).max(6),
@@ -56,7 +55,7 @@ export function profileForTailoring(p: Profile) {
     degree: p.education[0]?.degree ?? "",
     target_roles: p.preferences.roles,
     skills: p.skills.map((s, i) => ({ id: `s${i}`, group: s.group, exposure_only: isExposure(s.group), items: s.items })),
-    projects: p.projects.map((x, i) => ({ id: `p${i}`, name: x.name, stack: x.stack, ai_assisted: x.ai_assisted, bullets: bullets(`p${i}`, x.bullets) })),
+    projects: p.projects.map((x, i) => ({ id: `p${i}`, name: x.name, stack: x.stack, has_link: !!x.url, ai_assisted: x.ai_assisted, bullets: bullets(`p${i}`, x.bullets) })),
     experience: p.experience.map((x, i) => ({ id: `e${i}`, role: x.role, bullets: bullets(`e${i}`, x.bullets) })),
     achievements: p.achievements.map((t, i) => ({ id: `a${i}`, text: t })),
     certifications: p.certifications.map((t, i) => ({ id: `c${i}`, text: t })),
@@ -97,7 +96,7 @@ const has = (haystack: string, term: string) => {
 
 /** Words that make work sound bigger than it was. Allowed only when the profile already says so. */
 const INFLATED = (
-  "production scalable scaled enterprise led lead managed mentored spearheaded architected owned optimized reduced improved increased boosted " +
+  "production mission-critical scalable scaled enterprise led lead managed mentored spearheaded pioneered architected owned optimized reduced improved increased boosted " +
   "accelerated streamlined maximized expert advanced proficient extensive seasoned experienced senior professional customers clients users million " +
   "thousands robust fault-tolerant distributed microservices deployed launched automated high-performance real-time industry-grade cutting-edge " +
   "comprehensive proven secured hardened tested monitored"
@@ -135,8 +134,11 @@ export const onlyExposure = (sentence: string, shallow: string[]): string | null
   return term ? `“${term}” is only coursework or exposure in your profile` : null;
 };
 
-/** Builds the resume from Claude's choices. Anything not backed by the profile goes back to the original words. */
-export function composeResume(p: Profile, claim: TailorClaim): { content: ResumeContent; detail: ResumeDetail } {
+/**
+ * Builds the resume from Claude's choices. Anything not backed by the profile goes back to the original words.
+ * jobTitle is the role applied for. The headline may name it as what you are seeking, never as what you are.
+ */
+export function composeResume(p: Profile, claim: TailorClaim, jobTitle = ""): { content: ResumeContent; detail: ResumeDetail } {
   const returned: Change[] = [];
   let rewritten = 0;
   const skills = p.skills.flatMap((s) => s.items);
@@ -164,14 +166,15 @@ export function composeResume(p: Profile, claim: TailorClaim): { content: Resume
     });
   };
 
-  // The headline and summary may draw on the whole profile, but a topic known only from a course must say so.
+  // The headline may draw on the whole profile, but a topic known only from a course must say so.
   const whole = [resumeText(resumeFromProfile(p)), ...p.education.flatMap((e) => [e.degree, e.period]), ...p.preferences.roles, p.preferences.graduation_year ?? ""].join("\n");
   const shallow = shallowTerms(p);
   const intro = (suggested: string, original: string) => {
     const next = suggested.replace(/\s+/g, " ").trim();
     if (!next || next === original) return original;
     const vague = next.split(/(?<=[.!?])\s+/).map((s) => onlyExposure(s, shallow)).find(Boolean);
-    const reason = vague ?? unsupported(next, whole, terms);
+    const [now, sought = ""] = next.split(/(?=\bseeking\b)/i);
+    const reason = vague ?? unsupported(now!, whole, terms) ?? unsupported(sought, `${whole}\nseeking ${jobTitle}`, terms);
     if (reason) {
       returned.push({ original, suggested: next, reason });
       return original;
@@ -200,7 +203,8 @@ export function composeResume(p: Profile, claim: TailorClaim): { content: Resume
     ...header(p),
     education: degrees.length ? degrees : p.education,
     headline: intro(claim.headline, p.headline),
-    summary: intro(claim.summary, p.summary),
+    // Recruiters read the projects first, so a tailored resume has no summary. The full version keeps yours.
+    summary: "",
     // An empty choice would hide real work, so it falls back to everything.
     skills: chosenSkills.length ? chosenSkills : base.skills,
     projects: projects.length ? projects : base.projects,

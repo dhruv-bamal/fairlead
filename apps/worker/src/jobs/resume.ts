@@ -23,7 +23,7 @@ export async function tailorResume(ctx: JobContext, target: Target) {
         : `Prepare a general resume for ${role} internships and entry-level roles in India. There is no specific posting, so wanted_terms are what such roles commonly ask for.`}`,
   });
   ctx.usage.push(run.usage);
-  const { content, detail } = composeResume(profile, tailorClaim.parse(run.output));
+  const { content, detail } = composeResume(profile, tailorClaim.parse(run.output), job?.row.title ?? role ?? "");
   for (const r of detail.returned) ctx.emit("rejected", `Kept your original wording. ${r.reason}: ${r.suggested}`);
 
   const id = await call<string>(ctx.db, "record_resume", {
